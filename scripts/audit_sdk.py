@@ -318,15 +318,16 @@ def check_docs():
     return len(REQUIRED_DOCS)
 
 
-def check_examples():
+def check_examples(no_gpu=False):
     examples = (
         "examples/recomp_hello_metal4",
         "examples/present_hybrid_plugin",
     )
     sdk_abs = os.path.abspath(SDK_DIR)
     clean_env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+    target = "all" if no_gpu else "run"
     for ex in examples:
-        res = run_cmd(["make", "-C", ex, f"BLACKSMITH_SDK={sdk_abs}", "clean", "run"], env=clean_env)
+        res = run_cmd(["make", "-C", ex, f"BLACKSMITH_SDK={sdk_abs}", "clean", target], env=clean_env)
         run_cmd(["make", "-C", ex, f"BLACKSMITH_SDK={sdk_abs}", "clean"], env=clean_env)
         if res.returncode != 0:
             sys.exit(
@@ -336,7 +337,7 @@ def check_examples():
     return len(examples)
 
 
-def check_oot_patron_sdk_build():
+def check_oot_patron_sdk_build(no_gpu=False):
     sdk_abs = os.path.abspath(SDK_DIR)
     clean_env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
     with tempfile.TemporaryDirectory(prefix="bs_oot_patron_") as tmp:
@@ -459,13 +460,14 @@ def check_oot_patron_sdk_build():
             if dep.endswith(".dylib") and not dep.startswith(("/System/", "/usr/lib/")):
                 sys.exit(f"[FAIL] SDK Audit F: legacy non-system .dylib dep in OOT .patron: {dep}")
 
-        run_env = dict(clean_env)
-        run_env["MTL_DEBUG_LAYER"] = "1"
-        prb = run_cmd([os.path.join(tmp, "host_probe"), patrons_dir], env=run_env)
-        if prb.returncode != 0:
-            sys.exit(f"[FAIL] SDK Audit F: OOT .patron host load failed (rc={prb.returncode}):\n{prb.stdout}\n{prb.stderr}")
-        if "Metal API Validation" in prb.stderr and "error" in prb.stderr.lower():
-            sys.exit(f"[FAIL] SDK Audit F: Metal validation error on OOT .patron:\n{prb.stderr}")
+        if not no_gpu:
+            run_env = dict(clean_env)
+            run_env["MTL_DEBUG_LAYER"] = "1"
+            prb = run_cmd([os.path.join(tmp, "host_probe"), patrons_dir], env=run_env)
+            if prb.returncode != 0:
+                sys.exit(f"[FAIL] SDK Audit F: OOT .patron host load failed (rc={prb.returncode}):\n{prb.stdout}\n{prb.stderr}")
+            if "Metal API Validation" in prb.stderr and "error" in prb.stderr.lower():
+                sys.exit(f"[FAIL] SDK Audit F: Metal validation error on OOT .patron:\n{prb.stderr}")
 
 
 def run_self_test():
@@ -486,16 +488,18 @@ def main():
     if "--self-test" in sys.argv:
         run_self_test()
         return
+    no_gpu = "--no-gpu" in sys.argv
     check_zero_contamination()
     check_dylib_deps_and_versions()
     nhdrs, nhpps = check_sdk_headers_and_tools()
     ndocs = check_docs()
-    nex = check_examples()
-    check_oot_patron_sdk_build()
+    nex = check_examples(no_gpu=no_gpu)
+    check_oot_patron_sdk_build(no_gpu=no_gpu)
+    gpu_note = "build/link/sign only (--no-gpu CI VM)" if no_gpu else "under MTL_DEBUG_LAYER=1"
     print(
         f"[PASS] Blacksmith SDK Audit verified "
         f"(0 contamination, system-only dylibs, {nhdrs} C23 + {nhpps} C++20 headers, "
-        f"{ndocs} zero-rot guides, {nex}/{nex} examples + /tmp .patron MH_BUNDLE under MTL_DEBUG_LAYER=1)"
+        f"{ndocs} zero-rot guides, {nex}/{nex} examples + /tmp .patron MH_BUNDLE {gpu_note})"
     )
 
 

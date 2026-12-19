@@ -52,7 +52,7 @@ sdk: $(FORGE_PAYLOAD)/include/bs_abi_version.h $(FORGE_PAYLOAD)/lib/blacksmith.b
 
 audit: sdk
 	@python3 scripts/audit_sdk.py --self-test
-	@python3 scripts/audit_sdk.py
+	@python3 scripts/audit_sdk.py $(if $(AUDIT_NO_GPU),--no-gpu,)
 	@python3 "$(SDK_DIR)/bin/bs-source-audit" --check-source blacksmith-source.json --version-header "$(SDK_DIR)/include/bs_abi_version.h"
 
 test: audit

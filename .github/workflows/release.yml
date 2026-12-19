@@ -50,7 +50,7 @@ jobs:
 
       - name: Build, Audit & Stage SDK Release
         run: |
-          make FORGE_PAYLOAD=/tmp/forge-sdk-payload all audit release
+          make FORGE_PAYLOAD=/tmp/forge-sdk-payload AUDIT_NO_GPU=1 all audit release
 
       - name: Publish GitHub Release
         env:
