@@ -1,0 +1,73 @@
+name: Build & Publish Blacksmith SDK Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+    tags:
+      - 'v*.*.*.*'
+  workflow_dispatch:
+    inputs:
+      forge_tag:
+        description: 'Blacksmith.forge release tag to pull SDK payload from (default: latest)'
+        required: false
+        default: 'latest'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout Blacksmith.sdk
+        uses: actions/checkout@v4
+
+      - name: Download Blacksmith.forge SDK Payload
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.forge_tag || 'latest' }}"
+          if [ "$TAG" = "latest" ]; then
+            SRC_URL="https://github.com/frumplethrall/Blacksmith.forge/releases/latest/download/blacksmith-source.json"
+          else
+            SRC_URL="https://github.com/frumplethrall/Blacksmith.forge/releases/download/${TAG}/blacksmith-source.json"
+          fi
+          curl -fsSL -o /tmp/forge-source.json "$SRC_URL"
+          python3 - <<'PY'
+          import hashlib, json, urllib.request
+          data = json.load(open("/tmp/forge-source.json"))
+          asset = next(a for a in data["assets"] if a["role"] == "sdk_payload")
+          out = "/tmp/forge-sdk-payload.tar.gz"
+          urllib.request.urlretrieve(asset["url"], out)
+          got = hashlib.sha256(open(out, "rb").read()).hexdigest()
+          if got != asset["sha256"]:
+              raise SystemExit(f"SHA-256 mismatch: {got} != {asset['sha256']}")
+          print(f"[OK] Verified Forge SDK payload {asset['filename']} ({got})")
+          PY
+          mkdir -p /tmp/forge-sdk-payload
+          tar -xzf /tmp/forge-sdk-payload.tar.gz -C /tmp/forge-sdk-payload
+
+      - name: Build, Audit & Stage SDK Release
+        run: |
+          make FORGE_PAYLOAD=/tmp/forge-sdk-payload all audit release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER="$(cat /tmp/forge-sdk-payload/VERSION)"
+          TAG="v${VER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "build/release/Blacksmith-SDK-${VER}.tar.gz" \
+              "build/release/blacksmith-source.json" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "build/release/Blacksmith-SDK-${VER}.tar.gz" \
+              "build/release/blacksmith-source.json" \
+              --title "Blacksmith SDK ${TAG}" \
+              --notes "Automated macOS arm64 release for Blacksmith SDK ${VER} built from Blacksmith.forge payload."
+          fi

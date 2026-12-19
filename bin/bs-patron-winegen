@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""
+Blacksmith SDK — Declarative Patron Wine Bridge Generator (bs-patron-winegen).
+
+Reads a declarative `wine_bridge.conf` and generates:
+  1. <prefix>_wine_pe.c         Win32/ARM64EC/i386 PE DLL implementation (zero boilerplate)
+  2. <prefix>_wine_pe.def       EXPORTS table for ARM64EC fast-forward & i386 unmangled ABI
+  3. <prefix>_wine_host.h       Pure-C23 macOS typed handler table & RPC struct (0 static inline)
+  4. <prefix>_wine_host.c       Pure-C23 macOS Guest RPC dispatcher (call + exec_batch)
+  5. <prefix>_wine_manifest.conf wine_* keys consumed by bs-patron-pack --wine-conf
+
+Usage:
+  bs-patron-winegen <wine_bridge.conf> --out-dir <dir>
+  bs-patron-winegen --self-test
+"""
+import argparse
+import os
+import re
+import sys
+import tempfile
+
+SCALAR_TYPES = {
+    "i32": ("int32_t", 4, 4, "0"),
+    "u32": ("uint32_t", 4, 4, "0u"),
+    "i64": ("int64_t", 8, 8, "0ll"),
+    "u64": ("uint64_t", 8, 8, "0ull"),
+    "f32": ("float", 4, 4, "0.0f"),
+    "f64": ("double", 8, 8, "0.0"),
+}
+
+VALID_MODES = ("sync", "batch", "flush")
+VALID_OVERRIDES = ("native", "builtin", "native,builtin", "builtin,native")
+VALID_CALL_CONVS = ("cdecl", "stdcall")
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+DLL_RE = re.compile(r"^[A-Za-z0-9_.-]+\.dll$", re.IGNORECASE)
+FUNC_RE = re.compile(
+    r"^(sync|batch|flush)\s+(\d+)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*->\s*([A-Za-z0-9_]+)$"
+)
+
+
+class WineGenError(ValueError):
+    pass
+
+
+def strip_comment(line: str) -> str:
+    for mark in ("#", "//"):
+        idx = line.find(mark)
+        if idx >= 0:
+            line = line[:idx]
+    return line.strip()
+
+
+def parse_args_list(raw: str, line_no: int, mode: str):
+    raw = raw.strip()
+    if not raw:
+        return []
+    args = []
+    seen_names = set()
+    for part in raw.split(","):
+        toks = part.strip().split()
+        if len(toks) != 3:
+            raise WineGenError(f"line {line_no}: expected '<dir> <name> <type>', got '{part.strip()}'")
+        direction, name, typ = toks
+        if direction not in ("in", "out", "in_buf", "out_buf"):
+            raise WineGenError(f"line {line_no}: unknown arg direction '{direction}'")
+        if not IDENT_RE.match(name):
+            raise WineGenError(f"line {line_no}: invalid arg identifier '{name}'")
+        if name in seen_names:
+            raise WineGenError(f"line {line_no}: duplicate arg name '{name}'")
+        seen_names.add(name)
+        if direction in ("in_buf", "out_buf"):
+            if typ != "ptr":
+                raise WineGenError(f"line {line_no}: '{direction}' arg '{name}' must have type 'ptr'")
+            if mode == "batch":
+                raise WineGenError(
+                    f"line {line_no}: batch function cannot take pointer arg '{name}' (use 'sync' or 'flush')"
+                )
+        else:
+            if typ not in SCALAR_TYPES:
+                raise WineGenError(f"line {line_no}: unsupported scalar type '{typ}'")
+            if direction == "out" and mode == "batch":
+                raise WineGenError(
+                    f"line {line_no}: batch function cannot take 'out' arg '{name}' (use 'sync' or 'flush')"
+                )
+        args.append({"dir": direction, "name": name, "type": typ})
+    ptr_count = sum(1 for a in args if a["dir"] in ("in_buf", "out_buf"))
+    if ptr_count > 16:
+        raise WineGenError(
+            f"line {line_no}: exceeds 16 input pointer args ({ptr_count}); bits 16..31 of ptr_mask are reserved for OUT pointers"
+        )
+    return args
+
+
+def parse_config(text: str):
+    cfg = {
+        "dll": "",
+        "capability": "",
+        "arches": "arm64ec,i386",
+        "override": "native",
+        "if_present": "",
+        "call_conv": "cdecl",
+        "prefix": "",
+        "copy": "0",
+        "funcs": [],
+    }
+    seen_ops = set()
+    seen_names = set()
+    for line_no, raw_line in enumerate(text.splitlines(), 1):
+        line = strip_comment(raw_line)
+        if not line:
+            continue
+        m = FUNC_RE.match(line)
+        if m:
+            mode, op_str, fn_name, args_raw, ret_typ = m.groups()
+            sub_op = int(op_str)
+            if sub_op == 0 or sub_op > 0xFFFF:
+                raise WineGenError(f"line {line_no}: sub_op must be in 1..65535, got {sub_op}")
+            if sub_op in seen_ops:
+                raise WineGenError(f"line {line_no}: duplicate sub_op {sub_op}")
+            if fn_name in seen_names:
+                raise WineGenError(f"line {line_no}: duplicate export '{fn_name}'")
+            if ret_typ != "void" and ret_typ not in SCALAR_TYPES:
+                raise WineGenError(f"line {line_no}: unsupported return type '{ret_typ}'")
+            if mode == "batch" and ret_typ != "void":
+                raise WineGenError(
+                    f"line {line_no}: batch function '{fn_name}' must return 'void' (use 'sync' or 'flush')"
+                )
+            args = parse_args_list(args_raw, line_no, mode)
+            seen_ops.add(sub_op)
+            seen_names.add(fn_name)
+            cfg["funcs"].append(
+                {"mode": mode, "sub_op": sub_op, "name": fn_name, "args": args, "ret": ret_typ}
+            )
+            continue
+
+        if "=" not in line:
+            raise WineGenError(f"line {line_no}: unrecognized declaration '{line}'")
+        k, v = [p.strip() for p in line.split("=", 1)]
+        kl = k.lower()
+        if kl not in ("dll", "capability", "arches", "override", "if_present", "call_conv", "prefix", "copy"):
+            raise WineGenError(f"line {line_no}: unknown config key '{k}'")
+        cfg[kl] = v
+
+    if not cfg["dll"] or not DLL_RE.match(cfg["dll"]) or cfg["dll"].startswith("."):
+        raise WineGenError(f"invalid or missing 'dll' (expected '<name>.dll', got '{cfg['dll']}')")
+    cfg["dll"] = cfg["dll"].lower()
+    if not cfg["capability"] or len(cfg["capability"]) >= 48:
+        raise WineGenError("invalid or missing 'capability' (1..47 chars required)")
+    cfg["override"] = cfg["override"].lower()
+    if cfg["override"] not in VALID_OVERRIDES:
+        raise WineGenError(f"invalid 'override' '{cfg['override']}'")
+    cfg["call_conv"] = cfg["call_conv"].lower()
+    if cfg["call_conv"] not in VALID_CALL_CONVS:
+        raise WineGenError(f"invalid 'call_conv' '{cfg['call_conv']}'")
+    if not cfg["prefix"]:
+        stem = cfg["dll"][:-4]
+        cfg["prefix"] = re.sub(r"[^A-Za-z0-9_]", "_", stem)
+    if not IDENT_RE.match(cfg["prefix"]):
+        raise WineGenError(f"invalid 'prefix' '{cfg['prefix']}'")
+    if not cfg["funcs"]:
+        raise WineGenError("config declares zero exported functions")
+    return cfg
+
+
+def ordered_in_fields(fn):
+    """Pack all pointer args FIRST (8-byte aligned) so ptr_mask = (1u << n_ptrs) - 1u is exact."""
+    ptrs = [a for a in fn["args"] if a["dir"] in ("in_buf", "out_buf")]
+    scalars = [a for a in fn["args"] if a["dir"] == "in"]
+    # Sort 8-byte scalars before 4-byte scalars to minimize padding deterministically.
+    scalars_sorted = sorted(scalars, key=lambda a: (-SCALAR_TYPES[a["type"]][1], a["name"]))
+    return ptrs, scalars_sorted
+
+
+def ordered_out_fields(fn):
+    outs = []
+    if fn["ret"] != "void":
+        outs.append({"name": "ret_val", "type": fn["ret"], "is_ret": True})
+    for a in fn["args"]:
+        if a["dir"] == "out":
+            outs.append({"name": a["name"], "type": a["type"], "is_ret": False})
+    return sorted(outs, key=lambda o: (-SCALAR_TYPES[o["type"]][1], 0 if o["is_ret"] else 1, o["name"]))
+
+
+def render_struct_defs(prefix: str, funcs):
+    lines = []
+    for fn in funcs:
+        ptrs, scalars = ordered_in_fields(fn)
+        if ptrs or scalars:
+            in_type = f"{prefix}_wire_{fn['name']}_in_t"
+            raw_bytes = 8 * len(ptrs) + sum(SCALAR_TYPES[a["type"]][1] for a in scalars)
+            max_align = 8 if (ptrs or any(SCALAR_TYPES[a["type"]][1] == 8 for a in scalars)) else 4
+            lines.append(f"typedef struct {prefix}_wire_{fn['name']}_in {{")
+            for a in ptrs:
+                lines.append(f"    uint64_t {a['name']}_ptr;")
+            for a in scalars:
+                ct = SCALAR_TYPES[a["type"]][0]
+                lines.append(f"    {ct} {a['name']};")
+            if max_align == 8 and (raw_bytes % 8) != 0:
+                lines.append("    uint32_t _pad_tail;")
+                raw_bytes += 4
+            lines.append(f"}} {in_type};")
+            lines.append(f'_Static_assert(sizeof({in_type}) == {raw_bytes}u, "{in_type} ABI size");\n')
+        outs = ordered_out_fields(fn)
+        if outs:
+            out_type = f"{prefix}_wire_{fn['name']}_out_t"
+            raw_bytes = sum(SCALAR_TYPES[o["type"]][1] for o in outs)
+            max_align = 8 if any(SCALAR_TYPES[o["type"]][1] == 8 for o in outs) else 4
+            lines.append(f"typedef struct {prefix}_wire_{fn['name']}_out {{")
+            for o in outs:
+                ct = SCALAR_TYPES[o["type"]][0]
+                lines.append(f"    {ct} {o['name']};")
+            if max_align == 8 and (raw_bytes % 8) != 0:
+                lines.append("    uint32_t _pad_tail;")
+                raw_bytes += 4
+            lines.append(f"}} {out_type};")
+            lines.append(f'_Static_assert(sizeof({out_type}) == {raw_bytes}u, "{out_type} ABI size");\n')
+    return "\n".join(lines)
+
+
+def c_param_list(fn, for_host: bool):
+    params = ["void *ctx"] if for_host else []
+    for a in fn["args"]:
+        if a["dir"] == "in":
+            params.append(f"{SCALAR_TYPES[a['type']][0]} {a['name']}")
+        elif a["dir"] == "out":
+            params.append(f"{SCALAR_TYPES[a['type']][0]} *{a['name']}")
+        elif a["dir"] == "in_buf":
+            params.append(f"const void *{a['name']}")
+        elif a["dir"] == "out_buf":
+            params.append(f"void *{a['name']}")
+    if for_host and fn["ret"] != "void":
+        params.append(f"{SCALAR_TYPES[fn['ret']][0]} *out_ret")
+    return ", ".join(params) if params else "void"
+
+
+def gen_pe_c(cfg):
+    pfx = cfg["prefix"]
+    cc_attr = "WINAPI " if cfg["call_conv"] == "stdcall" else ""
+    out = [
+        "/* Auto-generated by Blacksmith SDK bs-patron-winegen — DO NOT EDIT. */",
+        '#include "bs_wine_patron_bridge.h"',
+        "",
+        f'#define BS_GEN_CAP_NAME "{cfg["capability"]}"',
+        "",
+        "static bs_wine_patron_client_t g_client;",
+        "",
+        render_struct_defs(pfx, cfg["funcs"]),
+        "BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {",
+        "    if (reason == DLL_PROCESS_ATTACH) {",
+        "        DisableThreadLibraryCalls(hinst);",
+        "        bs_wine_patron_init(&g_client);",
+        "        return TRUE;",
+        "    }",
+        "    if (reason == DLL_PROCESS_DETACH) {",
+        "        bs_wine_patron_shutdown(&g_client, reserved != NULL ? 1 : 0);",
+        "    }",
+        "    return TRUE;",
+        "}",
+        "",
+    ]
+
+    for fn in cfg["funcs"]:
+        ret_c = "void" if fn["ret"] == "void" else SCALAR_TYPES[fn["ret"]][0]
+        ret_zero = "" if fn["ret"] == "void" else f" {SCALAR_TYPES[fn['ret']][3]}"
+        ptrs, scalars = ordered_in_fields(fn)
+        outs = ordered_out_fields(fn)
+        in_type = f"{pfx}_wire_{fn['name']}_in_t"
+        out_type = f"{pfx}_wire_{fn['name']}_out_t"
+        ptr_mask = (1 << len(ptrs)) - 1 if ptrs else 0
+
+        out.append(f"__declspec(dllexport) {ret_c} {cc_attr}{fn['name']}({c_param_list(fn, False)}) {{")
+        out.append(f"    if (bs_wine_patron_bind(&g_client, BS_GEN_CAP_NAME) != BS_WPB_OK) return{ret_zero};")
+
+        if ptrs or scalars:
+            out.append(f"    {in_type} in_pkt;")
+            out.append("    bs_wine_patron_zero(&in_pkt, sizeof(in_pkt));")
+            for a in ptrs:
+                out.append(f"    in_pkt.{a['name']}_ptr = (uint64_t)(uintptr_t){a['name']};")
+            for a in scalars:
+                out.append(f"    in_pkt.{a['name']} = {a['name']};")
+
+        if fn["mode"] == "batch":
+            if ptrs or scalars:
+                out.append(
+                    f"    (void)bs_wine_patron_batch_push(&g_client, {fn['sub_op']}u, &in_pkt, (uint32_t)sizeof(in_pkt));"
+                )
+            else:
+                out.append(f"    (void)bs_wine_patron_batch_push(&g_client, {fn['sub_op']}u, NULL, 0u);")
+            out.append("}")
+            out.append("")
+            continue
+
+        if outs:
+            out.append(f"    {out_type} out_pkt;")
+            out.append("    bs_wine_patron_zero(&out_pkt, sizeof(out_pkt));")
+        out.append("    uint32_t out_len = 0u;")
+        in_arg = "&in_pkt, (uint32_t)sizeof(in_pkt)" if (ptrs or scalars) else "NULL, 0u"
+        out_arg = "&out_pkt, (uint32_t)sizeof(out_pkt)" if outs else "NULL, 0u"
+        out.append(
+            f"    int rc = bs_wine_patron_call(&g_client, {fn['sub_op']}u, {in_arg}, {out_arg}, &out_len, 0x{ptr_mask:X}u);"
+        )
+        if outs:
+            out.append("    if (rc != BS_WPB_OK || out_len < (uint32_t)sizeof(out_pkt)) " + f"return{ret_zero};")
+            for a in fn["args"]:
+                if a["dir"] == "out":
+                    out.append(f"    if ({a['name']}) *{a['name']} = out_pkt.{a['name']};")
+            if fn["ret"] != "void":
+                out.append("    return out_pkt.ret_val;")
+        else:
+            out.append("    (void)rc; (void)out_len;")
+        out.append("}")
+        out.append("")
+    return "\n".join(out)
+
+
+def gen_pe_def(cfg):
+    lines = [f"LIBRARY {cfg['dll']}", "EXPORTS"]
+    for fn in cfg["funcs"]:
+        lines.append(f"    {fn['name']}")
+    return "\n".join(lines) + "\n"
+
+
+def gen_host_h(cfg):
+    pfx = cfg["prefix"]
+    guard = f"P_{pfx.upper()}_WINE_HOST_H"
+    upper = pfx.upper()
+    lines = [
+        "/* Auto-generated by Blacksmith SDK bs-patron-winegen — DO NOT EDIT. */",
+        f"#ifndef {guard}",
+        f"#define {guard}",
+        "",
+        '#include "bs_abi_guest_rpc.h"',
+        "",
+        "#include <stdint.h>",
+        "",
+        "#ifdef __cplusplus",
+        'extern "C" {',
+        "#endif",
+        "",
+        f'#define P_{upper}_WINE_CAP_NAME "{cfg["capability"]}"',
+        "",
+        f"typedef struct p_{pfx}_wine_ops {{",
+    ]
+    for fn in cfg["funcs"]:
+        lines.append(f"    int (*{fn['name']})({c_param_list(fn, True)});")
+    lines.extend(
+        [
+            f"}} p_{pfx}_wine_ops_t;",
+            "",
+            f"typedef struct p_{pfx}_wine_rpc {{",
+            "    bs_guest_rpc_service_v1_t service;",
+            f"    p_{pfx}_wine_ops_t        ops;",
+            "    void                     *user_ctx;",
+            f"}} p_{pfx}_wine_rpc_t;",
+            "",
+            f"void p_{pfx}_wine_init_rpc(p_{pfx}_wine_rpc_t *rpc, const p_{pfx}_wine_ops_t *ops, void *user_ctx);",
+            "",
+            "#ifdef __cplusplus",
+            "}",
+            "#endif",
+            "",
+            f"#endif /* {guard} */",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def gen_host_c(cfg):
+    pfx = cfg["prefix"]
+    lines = [
+        "/* Auto-generated by Blacksmith SDK bs-patron-winegen — DO NOT EDIT. */",
+        f'#include "{pfx}_wine_host.h"',
+        '#include "bs_bellows_mem_ops.h"',
+        '#include "bs_forge_services_contract.h"',
+        "",
+        "#include <stddef.h>",
+        "",
+        render_struct_defs(pfx, cfg["funcs"]),
+    ]
+
+    for fn in cfg["funcs"]:
+        ptrs, scalars = ordered_in_fields(fn)
+        outs = ordered_out_fields(fn)
+        in_type = f"{pfx}_wire_{fn['name']}_in_t"
+        out_type = f"{pfx}_wire_{fn['name']}_out_t"
+        lines.append(
+            f"static int {pfx}_disp_{fn['name']}(p_{pfx}_wine_rpc_t *r, "
+            "const void *in_buf, uint32_t in_len, void *out_buf, uint32_t out_cap, uint32_t *out_len) {"
+        )
+        lines.append(f"    if (!r->ops.{fn['name']}) return BS_FORGE_ERR_NOENT;")
+        if ptrs or scalars:
+            lines.append(f"    if (!in_buf || in_len < (uint32_t)sizeof({in_type})) return BS_FORGE_ERR_INVALID;")
+            lines.append(f"    {in_type} in_pkt;")
+            lines.append("    (void)bs_mem_copy(NULL, &in_pkt, sizeof(in_pkt), in_buf, sizeof(in_pkt));")
+        else:
+            lines.append("    (void)in_buf; (void)in_len;")
+        if outs:
+            lines.append(f"    if (!out_buf || out_cap < (uint32_t)sizeof({out_type})) return BS_FORGE_ERR_INVALID;")
+            lines.append(f"    {out_type} out_pkt;")
+            lines.append("    (void)bs_mem_zero(NULL, &out_pkt, sizeof(out_pkt));")
+        else:
+            lines.append("    (void)out_buf; (void)out_cap;")
+
+        call_args = ["r->user_ctx"]
+        for a in fn["args"]:
+            if a["dir"] == "in":
+                call_args.append(f"in_pkt.{a['name']}")
+            elif a["dir"] == "out":
+                call_args.append(f"&out_pkt.{a['name']}")
+            elif a["dir"] == "in_buf":
+                call_args.append(f"(const void *)(uintptr_t)in_pkt.{a['name']}_ptr")
+            elif a["dir"] == "out_buf":
+                call_args.append(f"(void *)(uintptr_t)in_pkt.{a['name']}_ptr")
+        if fn["ret"] != "void":
+            call_args.append("&out_pkt.ret_val")
+
+        lines.append(f"    int rc = r->ops.{fn['name']}({', '.join(call_args)});")
+        lines.append("    if (rc != BS_FORGE_OK) return rc;")
+        if outs:
+            lines.append("    (void)bs_mem_copy(NULL, out_buf, out_cap, &out_pkt, sizeof(out_pkt));")
+            lines.append(f"    if (out_len) *out_len = (uint32_t)sizeof({out_type});")
+        else:
+            lines.append("    if (out_len) *out_len = 0u;")
+        lines.append("    return BS_FORGE_OK;")
+        lines.append("}")
+        lines.append("")
+
+    # Table-driven sub_op dispatcher (no big switch statements)
+    max_op = max(fn["sub_op"] for fn in cfg["funcs"])
+    lines.append(
+        f"typedef int (*{pfx}_disp_fn_t)(p_{pfx}_wine_rpc_t *r, const void *in_buf, uint32_t in_len, "
+        "void *out_buf, uint32_t out_cap, uint32_t *out_len);"
+    )
+    lines.append("")
+    lines.append(f"static const {pfx}_disp_fn_t k{pfx}Disp[{max_op + 1}u] = {{")
+    for fn in cfg["funcs"]:
+        lines.append(f"    [{fn['sub_op']}u] = {pfx}_disp_{fn['name']},")
+    lines.append("};")
+    lines.append("")
+    lines.extend(
+        [
+            f"static int {pfx}_rpc_call(void *ctx, uint32_t sub_op, const void *in_buf, uint32_t in_len, "
+            "void *out_buf, uint32_t out_cap, uint32_t *out_len) {",
+            f"    p_{pfx}_wine_rpc_t *r = (p_{pfx}_wine_rpc_t *)ctx;",
+            f"    if (!r || sub_op >= {max_op + 1}u || !k{pfx}Disp[sub_op]) return BS_FORGE_ERR_INVALID;",
+            f"    return k{pfx}Disp[sub_op](r, in_buf, in_len, out_buf, out_cap, out_len);",
+            "}",
+            "",
+            f"static int {pfx}_rpc_exec_batch(void *ctx, const uint8_t *stream, uint32_t byte_len) {{",
+            f"    p_{pfx}_wine_rpc_t *r = (p_{pfx}_wine_rpc_t *)ctx;",
+            "    if (!r || !stream || byte_len < (uint32_t)sizeof(bs_guest_rpc_batch_hdr_t)) return BS_FORGE_ERR_INVALID;",
+            "    uint32_t off = 0u;",
+            "    while (off + (uint32_t)sizeof(bs_guest_rpc_batch_hdr_t) <= byte_len) {",
+            "        bs_guest_rpc_batch_hdr_t hdr;",
+            "        (void)bs_mem_copy(NULL, &hdr, sizeof(hdr), stream + off, sizeof(hdr));",
+            "        off += (uint32_t)sizeof(bs_guest_rpc_batch_hdr_t);",
+            "        if (hdr.payload_bytes > byte_len - off) return BS_FORGE_ERR_INVALID;",
+            f"        int rc = {pfx}_rpc_call(r, hdr.sub_op, stream + off, hdr.payload_bytes, NULL, 0u, NULL);",
+            "        if (rc != BS_FORGE_OK) return rc;",
+            "        uint32_t step = (hdr.payload_bytes + (BS_GUEST_RPC_BATCH_HDR_ALIGN - 1u)) &",
+            "                        ~(BS_GUEST_RPC_BATCH_HDR_ALIGN - 1u);",
+            "        if (step > byte_len - off) break;",
+            "        off += step;",
+            "    }",
+            "    return BS_FORGE_OK;",
+            "}",
+            "",
+            f"void p_{pfx}_wine_init_rpc(p_{pfx}_wine_rpc_t *rpc, const p_{pfx}_wine_ops_t *ops, void *user_ctx) {{",
+            "    if (!rpc || !ops) return;",
+            "    (void)bs_mem_zero(NULL, rpc, sizeof(*rpc));",
+            "    rpc->ops                 = *ops;",
+            "    rpc->user_ctx            = user_ctx;",
+            "    rpc->service.size        = (uint32_t)sizeof(bs_guest_rpc_service_v1_t);",
+            "    rpc->service.abi_version = BS_GUEST_RPC_ABI_V1;",
+            "    rpc->service.ctx         = rpc;",
+            f"    rpc->service.call        = {pfx}_rpc_call;",
+            f"    rpc->service.exec_batch  = {pfx}_rpc_exec_batch;",
+            "}",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def gen_manifest_conf(cfg):
+    lines = [
+        f"wine_dlls = {cfg['dll']}",
+        f"wine_override = {cfg['override']}",
+    ]
+    if cfg["if_present"]:
+        lines.append(f"wine_if_present = {cfg['if_present']}")
+    if cfg["copy"] in ("1", "true", "yes"):
+        lines.append("wine_copy = 1")
+    return "\n".join(lines) + "\n"
+
+
+def generate_all(conf_path: str, out_dir: str):
+    with open(conf_path, "r", encoding="utf-8") as f:
+        cfg = parse_config(f.read())
+    os.makedirs(out_dir, exist_ok=True)
+    pfx = cfg["prefix"]
+    outputs = {
+        f"{pfx}_wine_pe.c": gen_pe_c(cfg),
+        f"{pfx}_wine_pe.def": gen_pe_def(cfg),
+        f"{pfx}_wine_host.h": gen_host_h(cfg),
+        f"{pfx}_wine_host.c": gen_host_c(cfg),
+        f"{pfx}_wine_manifest.conf": gen_manifest_conf(cfg),
+    }
+    for fname, content in outputs.items():
+        with open(os.path.join(out_dir, fname), "w", encoding="utf-8") as f:
+            f.write(content)
+    return cfg, sorted(outputs.keys())
+
+
+def run_self_test():
+    valid_conf = """
+    # Demo Patron Wine Bridge
+    dll = bs_demo_bridge.dll
+    capability = guest.rpc.demo_bridge
+    arches = arm64ec,i386
+    override = native
+    batch 1 DemoAccumAdd(in delta i32) -> void
+    flush 2 DemoAccumGet() -> i64
+    sync  3 DemoXor(in_buf src ptr, in len u32, out_buf dst ptr, in key u32, out sum u32) -> u32
+    sync  4 DemoOddPad(in_buf src ptr, in len u32) -> i32
+    """
+    with tempfile.TemporaryDirectory(prefix="bs_winegen_st_") as td:
+        cf = os.path.join(td, "wine_bridge.conf")
+        with open(cf, "w", encoding="utf-8") as f:
+            f.write(valid_conf)
+        out_dir = os.path.join(td, "gen")
+        cfg, files = generate_all(cf, out_dir)
+        assert len(files) == 5, f"expected 5 generated files, got {files}"
+        pe_c = open(os.path.join(out_dir, "bs_demo_bridge_wine_pe.c")).read()
+        host_h = open(os.path.join(out_dir, "bs_demo_bridge_wine_host.h")).read()
+        host_c = open(os.path.join(out_dir, "bs_demo_bridge_wine_host.c")).read()
+        m_conf = open(os.path.join(out_dir, "bs_demo_bridge_wine_manifest.conf")).read()
+        assert "0x3u" in pe_c, "ptr_mask=0x3u for 2 pointer args missing"
+        assert "bs_wine_patron_batch_push" in pe_c, "batch_push missing"
+        assert "_Static_assert(sizeof(bs_demo_bridge_wire_DemoOddPad_in_t) == 16u" in pe_c
+        assert "_Static_assert(sizeof(bs_demo_bridge_wire_DemoOddPad_in_t) == 16u" in host_c
+        assert "static inline" not in host_h, "static inline forbidden in C23 host header"
+        assert "kbs_demo_bridgeDisp" in host_c, "table-driven host dispatcher missing"
+        assert "wine_dlls = bs_demo_bridge.dll" in m_conf
+
+    # Negative tests: pointer arg on batch, non-void batch return, duplicate sub_op, bad dll name
+    bad_cases = [
+        ("dll = a.dll\ncapability = guest.rpc.a\nbatch 1 Foo(in_buf p ptr) -> void\n", "batch pointer"),
+        ("dll = a.dll\ncapability = guest.rpc.a\nbatch 1 Foo() -> i32\n", "batch return"),
+        ("dll = a.dll\ncapability = guest.rpc.a\nsync 1 Foo() -> void\nsync 1 Bar() -> void\n", "dup sub_op"),
+        ("dll = ../evil.dll\ncapability = guest.rpc.a\nsync 1 Foo() -> void\n", "bad dll"),
+        (
+            "dll = a.dll\ncapability = guest.rpc.a\nsync 1 TooManyPtrs("
+            + ", ".join(f"in_buf p{i} ptr" for i in range(17))
+            + ") -> void\n",
+            "17 ptrs exceeds IN mask",
+        ),
+    ]
+    for bad_txt, label in bad_cases:
+        try:
+            parse_config(bad_txt)
+        except WineGenError:
+            continue
+        raise AssertionError(f"self-test expected WineGenError for {label}")
+    print("[PASS] bs-patron-winegen self-test verified (5-file codegen, ptr_mask=0x3u, 0 static inline, 5/5 negative guards)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Blacksmith SDK Declarative Patron Wine Bridge Generator")
+    ap.add_argument("conf", nargs="?", help="Path to wine_bridge.conf")
+    ap.add_argument("--out-dir", default=".", help="Output directory for generated files")
+    ap.add_argument("--self-test", action="store_true", help="Run built-in self-test")
+    args = ap.parse_args()
+    if args.self_test:
+        run_self_test()
+        return 0
+    if not args.conf:
+        ap.error("expected <wine_bridge.conf> or --self-test")
+    try:
+        cfg, files = generate_all(args.conf, args.out_dir)
+    except WineGenError as e:
+        print(f"[FAIL] bs-patron-winegen: {e}", file=sys.stderr)
+        return 1
+    print(f"[OK] bs-patron-winegen: generated {len(files)} files for {cfg['dll']} -> {args.out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

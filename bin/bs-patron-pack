@@ -1,0 +1,184 @@
+#!/bin/sh
+# Blacksmith SDK Patron Bundle Packager (bs-patron-pack)
+# Wraps a Mach-O MH_BUNDLE binary into an Apple-strict `<stem>.patron` package:
+#   <stem>.patron/
+#     Contents/
+#       Info.plist
+#       MacOS/<stem>
+#       Resources/manifest.conf
+#       Resources/wine/{arm64ec,x64,i386}/*.dll   (optional via --wine-dir)
+#       Resources/wine/*.json                     (optional cert files via --wine-dir)
+set -eu
+
+NAME=""
+BIN=""
+OUT=""
+TITLE=""
+VERSION="0.1.0.0"
+SDK_ABI="1"
+MIN_SDK=""
+PROVIDES=""
+REQUIRES=""
+BUNDLE_ID=""
+WINE_DIR=""
+WINE_CONF=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --name)      NAME="$2";      shift 2 ;;
+        --bin)       BIN="$2";       shift 2 ;;
+        --out)       OUT="$2";       shift 2 ;;
+        --title)     TITLE="$2";     shift 2 ;;
+        --version)   VERSION="$2";   shift 2 ;;
+        --sdk-abi)   SDK_ABI="$2";   shift 2 ;;
+        --min-sdk)   MIN_SDK="$2";   shift 2 ;;
+        --provides)  PROVIDES="$2";  shift 2 ;;
+        --requires)  REQUIRES="$2";  shift 2 ;;
+        --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
+        --wine-dir)  WINE_DIR="$2";  shift 2 ;;
+        --wine-conf) WINE_CONF="$2"; shift 2 ;;
+        *)
+            echo "bs-patron-pack: unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ -z "$NAME" ] || [ -z "$BIN" ] || [ -z "$OUT" ]; then
+    echo "Usage: bs-patron-pack --name <stem> --bin <mh_bundle> --out <dir>/<stem>.patron [--title <str>] [--version <M.A.F.P>] [--sdk-abi <N>] [--min-sdk <M.A.F.P>] [--provides <csv>] [--requires <csv>] [--wine-dir <dir>] [--wine-conf <file>]" >&2
+    exit 2
+fi
+if [ ! -f "$BIN" ]; then
+    echo "bs-patron-pack: missing binary: $BIN" >&2
+    exit 1
+fi
+if [ -n "$WINE_DIR" ] && [ ! -d "$WINE_DIR" ]; then
+    echo "bs-patron-pack: missing --wine-dir: $WINE_DIR" >&2
+    exit 1
+fi
+if [ -n "$WINE_CONF" ] && [ ! -f "$WINE_CONF" ]; then
+    echo "bs-patron-pack: missing --wine-conf: $WINE_CONF" >&2
+    exit 1
+fi
+[ -n "$TITLE" ] || TITLE="Blacksmith $NAME Patron"
+[ -n "$BUNDLE_ID" ] || BUNDLE_ID="com.blacksmith.patron.$NAME"
+
+xml_escape() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+OUT_DIR="$(dirname "$OUT")"
+mkdir -p "$OUT_DIR"
+TMP="${OUT}.staging.$$"
+rm -rf "$TMP"
+mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
+
+cp "$BIN" "$TMP/Contents/MacOS/$NAME"
+chmod 755 "$TMP/Contents/MacOS/$NAME"
+
+ESC_NAME="$(xml_escape "$NAME")"
+ESC_TITLE="$(xml_escape "$TITLE")"
+ESC_ID="$(xml_escape "$BUNDLE_ID")"
+# Project 4-part M.A.F.P into Apple-compliant 3-part CFBundleShortVersionString (M.A.F)
+# + CFBundleVersion (P) while preserving canonical 4-part BSFullVersion (M.A.F.P).
+SHORT_VER="$VERSION"
+BUILD_VER="0"
+FULL_VER="$VERSION"
+case "$VERSION" in
+    *.*.*.*)
+        SHORT_VER="${VERSION%.*}"
+        BUILD_VER="${VERSION##*.}"
+        ;;
+    *.*.*)
+        SHORT_VER="$VERSION"
+        BUILD_VER="0"
+        FULL_VER="${VERSION}.0"
+        ;;
+esac
+ESC_SHORT_VER="$(xml_escape "$SHORT_VER")"
+ESC_BUILD_VER="$(xml_escape "$BUILD_VER")"
+ESC_FULL_VER="$(xml_escape "$FULL_VER")"
+
+cat > "$TMP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>${ESC_NAME}</string>
+    <key>CFBundleIdentifier</key>
+    <string>${ESC_ID}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${ESC_NAME}</string>
+    <key>CFBundleDisplayName</key>
+    <string>${ESC_TITLE}</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ESC_SHORT_VER}</string>
+    <key>CFBundleVersion</key>
+    <string>${ESC_BUILD_VER}</string>
+    <key>BSFullVersion</key>
+    <string>${ESC_FULL_VER}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+</dict>
+</plist>
+EOF
+
+{
+    printf '# Blacksmith Patron Static Manifest (zero-dlopen metadata)\n'
+    printf 'schema = 1\n'
+    printf 'stem = %s\n' "$NAME"
+    printf 'title = %s\n' "$TITLE"
+    printf 'version = %s\n' "$VERSION"
+    printf 'sdk_abi = %s\n' "$SDK_ABI"
+    if [ -n "$MIN_SDK" ]; then
+        printf 'min_sdk_version = %s\n' "$MIN_SDK"
+    fi
+    printf 'exec = %s\n' "$NAME"
+    if [ -n "$PROVIDES" ]; then
+        printf 'provides = %s\n' "$PROVIDES"
+    fi
+    if [ -n "$REQUIRES" ]; then
+        printf 'requires = %s\n' "$REQUIRES"
+    fi
+    if [ -n "$WINE_CONF" ]; then
+        grep -E '^[[:space:]]*wine_(dlls|cap_dll|aux_dll|dll_alias|override|if_present|requires_staged|cert|gate|copy)[[:space:]]*=' "$WINE_CONF" || true
+    fi
+} > "$TMP/Contents/Resources/manifest.conf"
+
+if [ -n "$WINE_DIR" ]; then
+    for arch in arm64ec x64 i386; do
+        if [ -d "$WINE_DIR/$arch" ]; then
+            has_dll=0
+            for f in "$WINE_DIR/$arch"/*.dll; do
+                if [ -f "$f" ]; then
+                    if [ "$has_dll" -eq 0 ]; then
+                        mkdir -p "$TMP/Contents/Resources/wine/$arch"
+                        has_dll=1
+                    fi
+                    cp "$f" "$TMP/Contents/Resources/wine/$arch/"
+                fi
+            done
+        fi
+    done
+    has_json=0
+    for f in "$WINE_DIR"/*.json; do
+        if [ -f "$f" ]; then
+            if [ "$has_json" -eq 0 ]; then
+                mkdir -p "$TMP/Contents/Resources/wine"
+                has_json=1
+            fi
+            cp "$f" "$TMP/Contents/Resources/wine/"
+        fi
+    done
+fi
+
+codesign --force --sign - "$TMP" >/dev/null 2>&1
+rm -rf "$OUT"
+mv "$TMP" "$OUT"

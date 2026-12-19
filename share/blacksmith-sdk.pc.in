@@ -1,0 +1,16 @@
+prefix=@PREFIX@
+exec_prefix=${prefix}
+includedir=${prefix}/include
+libdir=${prefix}/lib
+sharedir=${prefix}/share
+bindir=${prefix}/bin
+pack=${bindir}/bs-patron-pack
+entry_c=${sharedir}/p_plugin_entry.c
+entry_exp=${sharedir}/p_plugin_entry.exp
+sdk_mk=${sharedir}/blacksmith-sdk.mk
+
+Name: Blacksmith SDK
+Description: Standalone Apple Silicon Metal 4 host runtime and Patron plugin ABI
+Version: @VERSION@
+Cflags: -I"${includedir}"
+Libs: "${libdir}/blacksmith.bsmith" "-Wl,-rpath,${libdir}"

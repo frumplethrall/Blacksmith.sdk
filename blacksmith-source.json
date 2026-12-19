@@ -1,0 +1,27 @@
+{
+  "schema": "blacksmith.source.v1",
+  "kind": "sdk",
+  "id": "blacksmith-sdk",
+  "name": "Blacksmith SDK (C23 / C++20 Patron & Recomp SDK)",
+  "description": "Standalone Apple Silicon Metal 4 SDK for building out-of-tree .patron plugins, Wine PE bridges, and native macOS static recompilations.",
+  "owner": "frumplethrall",
+  "repo": "frumplethrall/Blacksmith.sdk",
+  "homepage": "https://github.com/frumplethrall/Blacksmith.sdk",
+  "version": "0.4.0.0",
+  "abi_gen": 4,
+  "min_sdk_version": "0.4.0.0",
+  "provides": [
+    "sdk.c23",
+    "sdk.patron"
+  ],
+  "requires": [],
+  "assets": [
+    {
+      "role": "sdk",
+      "filename": "Blacksmith-SDK-0.4.0.0.tar.gz",
+      "url": "https://github.com/frumplethrall/Blacksmith.sdk/releases/latest/download/Blacksmith-SDK-0.4.0.0.tar.gz",
+      "sha256": "",
+      "bytes": 0
+    }
+  ]
+}
