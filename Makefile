@@ -25,6 +25,7 @@ all: sdk
 
 sdk: $(FORGE_PAYLOAD)/include/bs_abi_version.h $(FORGE_PAYLOAD)/lib/blacksmith.bsmith \
      share/blacksmith-sdk.mk share/blacksmith-sdk.pc.in share/p_plugin_entry.c share/p_plugin_entry.exp \
+     share/patron.test.template \
      share/wine/bs_wine_patron_bridge.h share/wine/bs_wine_patron_bridge.c \
      bin/bs-patron-pack bin/bs-patron-winegen $(wildcard docs/*.md)
 	@rm -rf "$(SDK_DIR)"
@@ -38,6 +39,7 @@ sdk: $(FORGE_PAYLOAD)/include/bs_abi_version.h $(FORGE_PAYLOAD)/lib/blacksmith.b
 	    "$(SDK_DIR)/lib/blacksmith.bsmith" \
 	    "$(SDK_DIR)/lib/blacksmith_vk_khronos.bsmith" >/dev/null 2>&1
 	@cp share/p_plugin_entry.c share/p_plugin_entry.exp share/blacksmith-sdk.mk \
+	    share/patron.test.template \
 	    "$(FORGE_PAYLOAD)/share/patrons.conf" "$(SDK_DIR)/share/"
 	@cp share/wine/bs_wine_patron_bridge.h share/wine/bs_wine_patron_bridge.c "$(SDK_DIR)/share/wine/"
 	@cp bin/bs-patron-pack bin/bs-patron-winegen "$(FORGE_PAYLOAD)/bin/bs-source-audit" "$(SDK_DIR)/bin/"

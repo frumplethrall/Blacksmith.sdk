@@ -22,6 +22,7 @@ REQUIRES=""
 BUNDLE_ID=""
 WINE_DIR=""
 WINE_CONF=""
+TEST_FILE=""
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -37,6 +38,7 @@ while [ "$#" -gt 0 ]; do
         --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
         --wine-dir)  WINE_DIR="$2";  shift 2 ;;
         --wine-conf) WINE_CONF="$2"; shift 2 ;;
+        --test)      TEST_FILE="$2"; shift 2 ;;
         *)
             echo "bs-patron-pack: unknown option: $1" >&2
             exit 2
@@ -58,6 +60,10 @@ if [ -n "$WINE_DIR" ] && [ ! -d "$WINE_DIR" ]; then
 fi
 if [ -n "$WINE_CONF" ] && [ ! -f "$WINE_CONF" ]; then
     echo "bs-patron-pack: missing --wine-conf: $WINE_CONF" >&2
+    exit 1
+fi
+if [ -n "$TEST_FILE" ] && [ ! -f "$TEST_FILE" ]; then
+    echo "bs-patron-pack: missing --test: $TEST_FILE" >&2
     exit 1
 fi
 [ -n "$TITLE" ] || TITLE="Blacksmith $NAME Patron"
@@ -177,6 +183,10 @@ if [ -n "$WINE_DIR" ]; then
             cp "$f" "$TMP/Contents/Resources/wine/"
         fi
     done
+fi
+
+if [ -n "$TEST_FILE" ]; then
+    cp "$TEST_FILE" "$TMP/Contents/Resources/${NAME}.test"
 fi
 
 codesign --force --sign - "$TMP" >/dev/null 2>&1

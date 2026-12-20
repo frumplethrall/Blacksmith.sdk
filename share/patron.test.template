@@ -1,0 +1,18 @@
+# Blacksmith Patron Self-Test Profile Template (<stem>.test)
+# Drop this file in your Patron repo and pass `--test <stem>.test` to bs-patron-pack
+# so BlacksmithApp automatically discovers, dependency-checks, and runs your Patron
+# inside the live Test Build window with zero dlopen() in the main UI.
+#
+# Supported kinds:
+#   graphics  - Renders an animated RGB triangle via "selftest.gfx.<stem>"
+#   overlay   - Displays live HUD / widget overlays during the Test Build window
+#   upscaler  - Exercises an upscaler / frame-gen pass during Test Build
+#   bridge    - Exercises a translation / display / runtime bridge
+schema = 1
+name = My Patron Name
+kind = graphics
+capability = selftest.gfx.my_patron
+requires =
+stage_ms = 2600
+show_huds = 1
+description = Renders a rotating RGB triangle through this Patron's Metal 4 pipeline.
