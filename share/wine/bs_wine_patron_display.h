@@ -16,44 +16,17 @@
 extern "C" {
 #endif
 
-/* Exact ingress display op numbers matching shopkeep/ingress/include/bs_shopkeep_ingress.h. */
-#define BS_WPB_OP_DISP_SURFACE    20u
-#define BS_WPB_OP_DISP_SWAPCHAIN  21u
-#define BS_WPB_OP_DISP_PRESENT    22u
-#define BS_WPB_OP_DISP_WAIT_CMDS  27u
-#define BS_WPB_OP_DISP_WAKE       28u
+/* Single-source display ingress opcodes & wire PODs from abi/bs_abi_ingress_wire.h. */
+#define BS_WPB_OP_DISP_SURFACE    BS_INGRESS_OP_DISP_SURFACE
+#define BS_WPB_OP_DISP_SWAPCHAIN  BS_INGRESS_OP_DISP_SWAPCHAIN
+#define BS_WPB_OP_DISP_PRESENT    BS_INGRESS_OP_DISP_PRESENT
+#define BS_WPB_OP_DISP_WAIT_CMDS  BS_INGRESS_OP_DISP_WAIT_CMDS
+#define BS_WPB_OP_DISP_WAKE       BS_INGRESS_OP_DISP_WAKE
 
-/* Fixed-width wire PODs matching bs_ingress_disp_{surface,swapchain,present,wait}_t. */
-typedef struct bs_wpb_disp_surface {
-    uint32_t hwnd;
-    uint32_t facts;
-} bs_wpb_disp_surface_t;
-
-_Static_assert(sizeof(bs_wpb_disp_surface_t) == 8u, "bs_wpb_disp_surface_t ABI size");
-
-typedef struct bs_wpb_disp_swapchain {
-    uint32_t width;
-    uint32_t height;
-} bs_wpb_disp_swapchain_t;
-
-_Static_assert(sizeof(bs_wpb_disp_swapchain_t) == 8u, "bs_wpb_disp_swapchain_t ABI size");
-
-typedef struct bs_wpb_disp_present {
-    uint32_t sdl_relative;
-    uint32_t reserved;
-} bs_wpb_disp_present_t;
-
-_Static_assert(sizeof(bs_wpb_disp_present_t) == 8u, "bs_wpb_disp_present_t ABI size");
-
-typedef struct bs_wpb_disp_wait {
-    uint64_t out_cmds_ptr;
-    uint32_t max_cmds;
-    uint32_t timeout_ms;
-    uint32_t out_count;
-    uint32_t reserved;
-} bs_wpb_disp_wait_t;
-
-_Static_assert(sizeof(bs_wpb_disp_wait_t) == 24u, "bs_wpb_disp_wait_t ABI size");
+typedef bs_ingress_disp_surface_t   bs_wpb_disp_surface_t;
+typedef bs_ingress_disp_swapchain_t bs_wpb_disp_swapchain_t;
+typedef bs_ingress_disp_present_t   bs_wpb_disp_present_t;
+typedef bs_ingress_disp_wait_t      bs_wpb_disp_wait_t;
 
 /* Sealed opaque Win32 display & hardware input bridge handle. */
 typedef struct bs_wpb_display bs_wpb_display_t;

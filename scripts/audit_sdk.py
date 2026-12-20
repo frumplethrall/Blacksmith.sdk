@@ -40,6 +40,7 @@ RETIRED_NAME_PATTERNS = (
     ("retired-IR", re.compile(r"\bIR\b")),
     ("retired-Leaves", re.compile(r"\bLeaves\b")),
     ("retired-bs_log", re.compile(r"\b(?:BS_LOG_[A-Z0-9_]*|bs_log_[a-z0-9_]*|bs_nibbler_log)\b")),
+    ("retired-bs_c2", re.compile(r"\b(?:bs_c2_[a-z0-9_]*|bs_wpb_c2_[a-z0-9_]*)\b", re.IGNORECASE)),
 )
 
 REQUIRED_DOCS = (
@@ -59,21 +60,6 @@ DOC_ALLOWLIST = {
     "P_GDI_HEADLESS",
     "P_GDI_TRACE",
     "BS_WINEDRV_LOG",
-    # Documented Shopkeep Wine Ingress opcodes/constants (owned by Blacksmith.forge ingress)
-    "BS_INGRESS_ERR_MISSING_CAP",
-    "BS_INGRESS_WINDOW_GDI_ONLY",
-    "BS_INGRESS_OP_PATRON_BIND",
-    "BS_INGRESS_OP_PATRON_CALL",
-    "BS_INGRESS_OP_PATRON_BATCH",
-    "BS_INGRESS_PTR_MASK_IN",
-    "BS_INGRESS_PTR_MASK_OUT",
-    "BS_INGRESS_OP_OVERLAY_CREATE",
-    "BS_INGRESS_OP_OVERLAY_DESTROY",
-    "BS_INGRESS_OP_OVERLAY_PRESENT_IOSURFACE",
-    "BS_INGRESS_OP_OVERLAY_SET_INTERACTIVE",
-    "BS_INGRESS_OP_OVERLAY_SET_RECT",
-    "BS_INGRESS_OP_OVERLAY_SET_VISIBLE",
-    "BS_INGRESS_OP_OVERLAY_UPLOAD_BGRA",
 }
 
 
@@ -220,10 +206,16 @@ def check_sdk_headers_and_tools():
         if not os.path.isfile(req):
             sys.exit(f"[FAIL] SDK Audit C: missing standalone SDK artifact {req}")
 
-    for wpb_name in ("bs_wine_patron_bridge.h", "bs_wine_patron_display.h"):
-        wpb_h = os.path.join(SDK_DIR, "share", "wine", wpb_name)
-        if STATIC_INLINE_RE.search(open(wpb_h, encoding="utf-8").read()):
-            sys.exit(f"[FAIL] SDK Audit C: static/static inline function in SDK Wine bridge header {wpb_h}")
+    for wpb_name in ("bs_wine_patron_bridge.h", "bs_wine_patron_display.h",
+                     "bs_wine_patron_bridge.c", "bs_wine_patron_display.c"):
+        wpb_p = os.path.join(SDK_DIR, "share", "wine", wpb_name)
+        wpb_txt = open(wpb_p, encoding="utf-8").read()
+        if wpb_name.endswith(".h") and STATIC_INLINE_RE.search(wpb_txt):
+            sys.exit(f"[FAIL] SDK Audit C: static/static inline function in SDK Wine bridge header {wpb_p}")
+        for tag, pat in RETIRED_NAME_PATTERNS:
+            m = pat.search(wpb_txt)
+            if m:
+                sys.exit(f"[FAIL] SDK Audit C: [{tag}] retired symbol `{m.group(0)}` in {wpb_p}")
 
     wg = run_cmd([sys.executable, os.path.join(SDK_DIR, "bin", "bs-patron-winegen"), "--self-test"])
     if wg.returncode != 0:
@@ -482,6 +474,8 @@ def run_self_test():
         sys.exit("[FAIL] SDK Audit self-test: failed to catch broken relative doc link")
     if not verify_docs_text("docs/ARCHITECTURE.md", "Uses legacy DirectAIR compiler.", live):
         sys.exit("[FAIL] SDK Audit self-test: failed to catch retired name")
+    if not verify_docs_text("docs/ARCHITECTURE.md", f"Calls {'bs_' + 'c2_start'}().", live):
+        sys.exit("[FAIL] SDK Audit self-test: failed to catch retired bs_c2 symbol")
     good = verify_docs_text("docs/ARCHITECTURE.md", "Uses `bs_host_create` (`BS_FORGE_OK`).", live)
     if good:
         sys.exit(f"[FAIL] SDK Audit self-test: false positive on valid doc text: {good}")
