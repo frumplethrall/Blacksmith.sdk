@@ -189,3 +189,104 @@ static void wpb_fb_init(wpb_u32_fb_t *fb) {
     fb->pSetForegroundWindow = (wpb_set_fg_win_fn_t)(void *)GetProcAddress(u32, "SetForegroundWindow");
     fb->pSetFocus            = (wpb_set_focus_fn_t)(void *)GetProcAddress(u32, "SetFocus");
 }
+
+static void wpb_fb_attach(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    HWND h = (HWND)(intptr_t)(int32_t)c->a;
+    if (!h) return;
+    HWND root = fb->pGetAncestor ? fb->pGetAncestor(h, GA_ROOT) : h;
+    fb->surface = h;
+    fb->top     = (root && (!fb->pIsWindow || fb->pIsWindow(root))) ? root : h;
+}
+
+static void wpb_fb_send_key(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (!fb->pSendInput) return;
+    INPUT in;
+    bs_wine_patron_zero(&in, sizeof(in));
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = (WORD)c->a;
+    in.ki.wScan = (WORD)c->b;
+    in.ki.dwFlags = (DWORD)c->c;
+    (void)fb->pSendInput(1u, &in, (int)sizeof(in));
+}
+
+static void wpb_fb_post_key(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (fb->surface && fb->pPostMessageW) {
+        (void)fb->pPostMessageW(fb->surface, (UINT)c->a, (WPARAM)c->b, (LPARAM)(DWORD)c->c);
+    }
+}
+
+static void wpb_fb_send_mouse(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (!fb->pSendInput) return;
+    INPUT in;
+    bs_wine_patron_zero(&in, sizeof(in));
+    in.type = INPUT_MOUSE;
+    in.mi.dx = (LONG)c->x;
+    in.mi.dy = (LONG)c->y;
+    in.mi.mouseData = (DWORD)c->b;
+    in.mi.dwFlags = (DWORD)c->a;
+    (void)fb->pSendInput(1u, &in, (int)sizeof(in));
+}
+
+static void wpb_fb_send_raw_mouse(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (!fb->pSendInput) return;
+    INPUT in;
+    bs_wine_patron_zero(&in, sizeof(in));
+    in.type = INPUT_MOUSE;
+    in.mi.dx = (LONG)c->x;
+    in.mi.dy = (LONG)c->y;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE;
+    (void)fb->pSendInput(1u, &in, (int)sizeof(in));
+}
+
+static void wpb_fb_cursor_to(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    POINT pt = { (LONG)c->x, (LONG)c->y };
+    if (fb->surface && fb->pClientToScreen && fb->pSetCursorPos && fb->pClientToScreen(fb->surface, &pt)) {
+        (void)fb->pSetCursorPos((int)pt.x, (int)pt.y);
+    }
+}
+
+static void wpb_fb_post_input(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (fb->surface && fb->pPostMessageW) {
+        (void)fb->pPostMessageW(fb->surface, (UINT)c->a, (WPARAM)c->b, MAKELPARAM(c->x, c->y));
+    }
+}
+
+static void wpb_fb_post_wheel(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    if (!fb->surface || !fb->pPostMessageW) return;
+    POINT pt = { (LONG)c->x, (LONG)c->y };
+    if (fb->pClientToScreen) (void)fb->pClientToScreen(fb->surface, &pt);
+    (void)fb->pPostMessageW(fb->surface, WM_MOUSEWHEEL, (WPARAM)c->b, MAKELPARAM(pt.x, pt.y));
+}
+
+static void wpb_fb_post_top(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    HWND t = fb->top ? fb->top : fb->surface;
+    if (t && fb->pPostMessageW) (void)fb->pPostMessageW(t, (UINT)c->a, (WPARAM)c->b, (LPARAM)(DWORD)c->c);
+}
+
+static void wpb_fb_set_fg(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    (void)c;
+    HWND t = fb->top ? fb->top : fb->surface;
+    if (t && fb->pSetForegroundWindow) (void)fb->pSetForegroundWindow(t);
+}
+
+static void wpb_fb_set_focus(wpb_u32_fb_t *fb, const bs_display_cmd_t *c) {
+    (void)c;
+    if (fb->surface && fb->pSetFocus) (void)fb->pSetFocus(fb->surface);
+}
+
+typedef void (*wpb_fb_op_fn_t)(wpb_u32_fb_t *fb, const bs_display_cmd_t *c);
+
+static const wpb_fb_op_fn_t kWpbFbOps[] = {
+    [BS_DISPLAY_OP_ATTACH]         = wpb_fb_attach,
+    [BS_DISPLAY_OP_SEND_KEY]       = wpb_fb_send_key,
+    [BS_DISPLAY_OP_POST_KEY]       = wpb_fb_post_key,
+    [BS_DISPLAY_OP_SEND_MOUSE]     = wpb_fb_send_mouse,
+    [BS_DISPLAY_OP_CURSOR_TO]      = wpb_fb_cursor_to,
+    [BS_DISPLAY_OP_POST_INPUT]     = wpb_fb_post_input,
+    [BS_DISPLAY_OP_POST_INPUT_RAW] = wpb_fb_post_key,
+    [BS_DISPLAY_OP_POST_WHEEL]     = wpb_fb_post_wheel,
+    [BS_DISPLAY_OP_POST_TOP]       = wpb_fb_post_top,
+    [BS_DISPLAY_OP_SET_FOREGROUND] = wpb_fb_set_fg,
+    [BS_DISPLAY_OP_SET_FOCUS]      = wpb_fb_set_focus,
+    [BS_DISPLAY_OP_SEND_RAW_MOUSE] = wpb_fb_send_raw_mouse,
+};
