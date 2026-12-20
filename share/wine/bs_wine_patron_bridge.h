@@ -44,56 +44,13 @@ extern "C" {
 #define BS_WPB_PTR_MASK_IN(q)     BS_INGRESS_PTR_MASK_IN(q)
 #define BS_WPB_PTR_MASK_OUT(q)    BS_INGRESS_PTR_MASK_OUT(q)
 
-/* Single-source startup wire POD from abi/bs_abi_ingress_wire.h. */
+/* Single-source wire POD aliases from abi/bs_abi_ingress_wire.h and abi/bs_abi_guest_rpc.h. */
 typedef bs_ingress_pe_start_args_t bs_wpb_start_args_t;
-
-typedef struct bs_wpb_uma_info {
-    uint64_t out_base_ptr;
-    uint32_t out_byte_size;
-    uint32_t reserved;
-} bs_wpb_uma_info_t;
-
-_Static_assert(sizeof(bs_wpb_uma_info_t) == 16u, "bs_wpb_uma_info_t ABI size");
-
-typedef struct bs_wpb_patron_bind {
-    char     cap_name[BS_WPB_CAP_MAX];
-    uint32_t out_channel_id;
-    uint32_t out_abi_version;
-    uint32_t out_has_batch;
-    uint32_t reserved;
-} bs_wpb_patron_bind_t;
-
-_Static_assert(sizeof(bs_wpb_patron_bind_t) == 64u, "bs_wpb_patron_bind_t ABI size");
-
-typedef struct bs_wpb_patron_call {
-    uint32_t channel_id;
-    uint32_t sub_op;
-    uint32_t in_len;
-    uint32_t out_cap;
-    uint64_t in_ptr;
-    uint64_t out_ptr;
-    uint32_t out_len;
-    uint32_t ptr_mask;
-} bs_wpb_patron_call_t;
-
-_Static_assert(sizeof(bs_wpb_patron_call_t) == 40u, "bs_wpb_patron_call_t ABI size");
-
-typedef struct bs_wpb_patron_batch {
-    uint32_t channel_id;
-    uint32_t stream_bytes;
-    uint64_t stream_ptr;
-    uint32_t flags;
-    uint32_t reserved;
-} bs_wpb_patron_batch_t;
-
-_Static_assert(sizeof(bs_wpb_patron_batch_t) == 24u, "bs_wpb_patron_batch_t ABI size");
-
-typedef struct bs_wpb_batch_hdr {
-    uint32_t sub_op;
-    uint32_t payload_bytes;
-} bs_wpb_batch_hdr_t;
-
-_Static_assert(sizeof(bs_wpb_batch_hdr_t) == 8u, "bs_wpb_batch_hdr_t ABI size");
+typedef bs_ingress_uma_info_t      bs_wpb_uma_info_t;
+typedef bs_ingress_patron_bind_t   bs_wpb_patron_bind_t;
+typedef bs_ingress_patron_call_t   bs_wpb_patron_call_t;
+typedef bs_ingress_patron_batch_t  bs_wpb_patron_batch_t;
+typedef bs_guest_rpc_batch_hdr_t   bs_wpb_batch_hdr_t;
 
 /* Exact __cdecl signatures exported by bs_forge_ingress.dll (from abi/bs_abi_ingress_wire.h). */
 typedef bs_ingress_pe_start_fn_t    bs_wpb_ingress_start_fn_t;
