@@ -290,3 +290,70 @@ static const wpb_fb_op_fn_t kWpbFbOps[] = {
     [BS_DISPLAY_OP_SET_FOCUS]      = wpb_fb_set_focus,
     [BS_DISPLAY_OP_SEND_RAW_MOUSE] = wpb_fb_send_raw_mouse,
 };
+
+static void wpb_fb_run_cmds(wpb_u32_fb_t *fb, const bs_display_cmd_t *cmds, uint32_t count) {
+    wpb_fb_init(fb);
+    uint32_t n_ops = (uint32_t)(sizeof(kWpbFbOps) / sizeof(kWpbFbOps[0]));
+    for (uint32_t i = 0u; i < count; i++) {
+        uint32_t op = cmds[i].op;
+        if (op < n_ops && kWpbFbOps[op]) kWpbFbOps[op](fb, &cmds[i]);
+    }
+}
+
+static DWORD WINAPI wpb_wait_thread_main(LPVOID arg) {
+    bs_wpb_display_t *d = (bs_wpb_display_t *)arg;
+    if (!d || !d->p_dispatch) return 0u;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    bs_display_cmd_t cmds[64];
+    while (InterlockedCompareExchange(&d->stop, 0, 0) == 0) {
+        bs_wpb_disp_wait_t dw;
+        bs_wine_patron_zero(&dw, sizeof(dw));
+        dw.out_cmds_ptr = (uint64_t)(uintptr_t)cmds;
+        dw.max_cmds     = 64u;
+        dw.timeout_ms   = 0xFFFFFFFFu;
+        int rc = d->p_dispatch(BS_WPB_OP_DISP_WAIT_CMDS, &dw);
+        if (rc != BS_WPB_OK) break;
+        if (dw.out_count > 0u) {
+            wpb_fb_run_cmds(&d->fb, cmds, (dw.out_count <= 64u) ? dw.out_count : 64u);
+        }
+    }
+    return 0u;
+}
+
+static void wpb_attach_hwnd(bs_wpb_display_t *d, HWND hwnd) {
+    if (!d || !d->p_dispatch || !hwnd) return;
+    d->hwnd = hwnd;
+    uint32_t facts = d->headless ? BS_DISPLAY_FACT_HEADLESS : 0u;
+    if (GetModuleHandleA("winemac.drv") || GetModuleHandleA("winemac.dll")) facts |= BS_DISPLAY_FACT_WINEMAC;
+    HMODULE sdl = GetModuleHandleA("SDL2.dll");
+    if (sdl) {
+        facts |= BS_DISPLAY_FACT_SDL;
+        d->p_sdl_rel = (wpb_sdl_get_rel_mouse_fn_t)(void *)GetProcAddress(sdl, "SDL_GetRelativeMouseMode");
+    }
+    bs_wpb_disp_surface_t sa = { (uint32_t)(uintptr_t)hwnd, facts };
+    (void)d->p_dispatch(BS_WPB_OP_DISP_SURFACE, &sa);
+    bs_wpb_disp_swapchain_t sc = { d->width, d->height };
+    (void)d->p_dispatch(BS_WPB_OP_DISP_SWAPCHAIN, &sc);
+    d->attached = 1;
+    if (!d->wait_thread) {
+        (void)InterlockedExchange(&d->stop, 0);
+        d->wait_thread = CreateThread(NULL, 0u, wpb_wait_thread_main, d, 0u, NULL);
+    }
+}
+
+static void wpb_upgrade_windowed(HMODULE h_ing, HWND hwnd, const bs_wpb_display_desc_t *desc,
+                                 uint32_t w, uint32_t h) {
+    bs_wpb_c2_start_fn_t p_start = (bs_wpb_c2_start_fn_t)(void *)GetProcAddress(h_ing, "bs_c2_start");
+    if (!p_start) return;
+    bs_wpb_start_args_t sa;
+    bs_wine_patron_zero(&sa, sizeof(sa));
+    sa.abi_version   = BS_WPB_INGRESS_ABI_V1;
+    sa.windowed      = 1u; /* BS_HOST_WINDOW_FULL */
+    sa.width         = w ? w : 1280u;
+    sa.height        = h ? h : 720u;
+    sa.disable_vsync = desc->disable_vsync ? 1u : 0u;
+    sa.async_workers = desc->async_workers;
+    uint32_t dw = w, dh = h;
+    wpb_resolve_dims_and_title(hwnd, &dw, &dh, sa.window_title, sizeof(sa.window_title), desc->fallback_title);
+    (void)p_start(&sa);
+}
