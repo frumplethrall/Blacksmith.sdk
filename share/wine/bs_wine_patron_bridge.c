@@ -89,18 +89,18 @@ int bs_wine_patron_bind(bs_wine_patron_client_t *c, const char *cap_name) {
         return BS_WPB_OK;
     }
     if (!c->h_ingress) {
-        c->h_ingress = GetModuleHandleA("bs_forge_ingress.dll");
-        if (!c->h_ingress) c->h_ingress = LoadLibraryA("bs_forge_ingress.dll");
+        c->h_ingress = GetModuleHandleA(BS_INGRESS_PE_DLL_NAME);
+        if (!c->h_ingress) c->h_ingress = LoadLibraryA(BS_INGRESS_PE_DLL_NAME);
     }
     if (!c->h_ingress) {
         LeaveCriticalSection(&c->cs);
         return BS_WPB_ERR_FAILED;
     }
     if (!c->p_start) {
-        c->p_start = (bs_wpb_c2_start_fn_t)(void *)GetProcAddress(c->h_ingress, "bs_c2_start");
+        c->p_start = (bs_wpb_ingress_start_fn_t)(void *)GetProcAddress(c->h_ingress, BS_INGRESS_PE_SYM_START);
     }
     if (!c->p_dispatch) {
-        c->p_dispatch = (bs_wpb_c2_dispatch_fn_t)(void *)GetProcAddress(c->h_ingress, "bs_c2_dispatch");
+        c->p_dispatch = (bs_wpb_ingress_dispatch_fn_t)(void *)GetProcAddress(c->h_ingress, BS_INGRESS_PE_SYM_DISPATCH);
     }
     if (!c->p_start || !c->p_dispatch) {
         LeaveCriticalSection(&c->cs);
@@ -111,7 +111,7 @@ int bs_wine_patron_bind(bs_wine_patron_client_t *c, const char *cap_name) {
     bs_wpb_start_args_t sa;
     bs_wine_patron_zero(&sa, sizeof(sa));
     sa.abi_version   = BS_WPB_INGRESS_ABI_V1;
-    sa.windowed      = 0u; /* Headless baseline; Vulkan upgrades to FULL in place if needed. */
+    sa.windowed      = BS_INGRESS_WINDOW_HEADLESS;
     sa.width         = 640u;
     sa.height        = 480u;
     sa.async_workers = 2u;
@@ -206,7 +206,7 @@ int bs_wine_patron_call(bs_wine_patron_client_t *c, uint32_t sub_op,
             return frc;
         }
     }
-    bs_wpb_c2_dispatch_fn_t disp = c->p_dispatch;
+    bs_wpb_ingress_dispatch_fn_t disp = c->p_dispatch;
     uint32_t ch = c->channel_id;
     LeaveCriticalSection(&c->cs);
 

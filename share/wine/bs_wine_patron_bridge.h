@@ -16,50 +16,36 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "bs_abi_guest_rpc.h"
+#include "bs_abi_ingress_wire.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define BS_WPB_INGRESS_ABI_V1     1u
-#define BS_WPB_GUEST_RPC_ABI_V1   1u
-#define BS_WPB_OP_CORE_GET_UMA    33u
-#define BS_WPB_OP_PATRON_BIND     100u
-#define BS_WPB_OP_PATRON_CALL     101u
-#define BS_WPB_OP_PATRON_BATCH    102u
+#define BS_WPB_INGRESS_ABI_V1     BS_INGRESS_ABI_VERSION
+#define BS_WPB_GUEST_RPC_ABI_V1   BS_GUEST_RPC_ABI_V1
+#define BS_WPB_OP_CORE_GET_UMA    BS_INGRESS_OP_CORE_GET_UMA
+#define BS_WPB_OP_PATRON_BIND     BS_INGRESS_OP_PATRON_BIND
+#define BS_WPB_OP_PATRON_CALL     BS_INGRESS_OP_PATRON_CALL
+#define BS_WPB_OP_PATRON_BATCH    BS_INGRESS_OP_PATRON_BATCH
 
-#define BS_WPB_OK                 0
-#define BS_WPB_ERR_INVALID        (-40)
-#define BS_WPB_ERR_NOMEM          (-41)
-#define BS_WPB_ERR_FULL           (-42)
-#define BS_WPB_ERR_FAILED         (-43)
-#define BS_WPB_ERR_MISSING_CAP    (-44)
+#define BS_WPB_OK                 BS_INGRESS_OK
+#define BS_WPB_ERR_INVALID        BS_INGRESS_ERR_INVALID
+#define BS_WPB_ERR_NOMEM          BS_INGRESS_ERR_NOMEM
+#define BS_WPB_ERR_FULL           BS_INGRESS_ERR_FULL
+#define BS_WPB_ERR_FAILED         BS_INGRESS_ERR_FAILED
+#define BS_WPB_ERR_MISSING_CAP    BS_INGRESS_ERR_MISSING_CAP
 
-#define BS_WPB_CAP_MAX            48u
+#define BS_WPB_CAP_MAX            BS_INGRESS_PATRON_CAP_MAX
 #define BS_WPB_BATCH_CAP          65536u
-#define BS_WPB_BATCH_ALIGN        8u
+#define BS_WPB_BATCH_ALIGN        BS_GUEST_RPC_BATCH_HDR_ALIGN
 
-/* Matches BS_INGRESS_PTR_MASK_IN / BS_INGRESS_PTR_MASK_OUT in bs_shopkeep_ingress.h. */
-#define BS_WPB_PTR_MASK_IN(q)     (1u << (uint32_t)(q))
-#define BS_WPB_PTR_MASK_OUT(q)    (1u << (16u + (uint32_t)(q)))
+#define BS_WPB_PTR_MASK_IN(q)     BS_INGRESS_PTR_MASK_IN(q)
+#define BS_WPB_PTR_MASK_OUT(q)    BS_INGRESS_PTR_MASK_OUT(q)
 
-/* Fixed-width wire PODs matching Blacksmith/wine/include/bs_wine_abi.h,
- * shopkeep/ingress/include/bs_shopkeep_ingress.h, and abi/bs_abi_guest_rpc.h. */
-typedef struct bs_wpb_start_args {
-    uint32_t abi_version;
-    uint32_t windowed;
-    uint32_t width;
-    uint32_t height;
-    uint32_t disable_vsync;
-    uint32_t async_workers;
-    uint32_t enable_profile;
-    uint32_t uma_pool_bytes;
-    char     window_title[128];
-    char     display_state_path[256];
-    char     pso_cache_path[512];
-    uint64_t external_uma_ptr;
-} bs_wpb_start_args_t;
-
-_Static_assert(sizeof(bs_wpb_start_args_t) == 936u, "bs_wpb_start_args_t ABI size");
+/* Single-source startup wire POD from abi/bs_abi_ingress_wire.h. */
+typedef bs_ingress_pe_start_args_t bs_wpb_start_args_t;
 
 typedef struct bs_wpb_uma_info {
     uint64_t out_base_ptr;
@@ -109,9 +95,9 @@ typedef struct bs_wpb_batch_hdr {
 
 _Static_assert(sizeof(bs_wpb_batch_hdr_t) == 8u, "bs_wpb_batch_hdr_t ABI size");
 
-/* Exact __cdecl signatures exported by bs_forge_ingress.dll. */
-typedef int (*bs_wpb_c2_start_fn_t)(const bs_wpb_start_args_t *args);
-typedef int (*bs_wpb_c2_dispatch_fn_t)(uint32_t op, void *args);
+/* Exact __cdecl signatures exported by bs_forge_ingress.dll (from abi/bs_abi_ingress_wire.h). */
+typedef bs_ingress_pe_start_fn_t    bs_wpb_ingress_start_fn_t;
+typedef bs_ingress_pe_dispatch_fn_t bs_wpb_ingress_dispatch_fn_t;
 
 /* Optional Vulkan interop helpers exported by Blacksmith's vulkan-1.dll. */
 typedef int (*bs_wpb_vk_resolve_image_fn_t)(uint64_t vk_image_or_view, uint32_t *out_slot,
@@ -122,8 +108,8 @@ typedef struct bs_wine_patron_client {
     CRITICAL_SECTION             cs;
     int                          cs_inited;
     HMODULE                      h_ingress;
-    bs_wpb_c2_start_fn_t         p_start;
-    bs_wpb_c2_dispatch_fn_t      p_dispatch;
+    bs_wpb_ingress_start_fn_t    p_start;
+    bs_wpb_ingress_dispatch_fn_t p_dispatch;
     bs_wpb_vk_resolve_image_fn_t p_vk_resolve_image;
     bs_wpb_vk_record_fx_fn_t     p_vk_record_fx;
     volatile LONG                bound;

@@ -46,7 +46,7 @@ typedef struct wpb_u32_fb {
 } wpb_u32_fb_t;
 
 struct bs_wpb_display {
-    bs_wpb_c2_dispatch_fn_t    p_dispatch;
+    bs_wpb_ingress_dispatch_fn_t p_dispatch;
     wpb_sdl_get_rel_mouse_fn_t p_sdl_rel;
     HWND                       hwnd;
     uint32_t                   width;
@@ -343,12 +343,13 @@ static void wpb_attach_hwnd(bs_wpb_display_t *d, HWND hwnd) {
 
 static void wpb_upgrade_windowed(HMODULE h_ing, HWND hwnd, const bs_wpb_display_desc_t *desc,
                                  uint32_t w, uint32_t h) {
-    bs_wpb_c2_start_fn_t p_start = (bs_wpb_c2_start_fn_t)(void *)GetProcAddress(h_ing, "bs_c2_start");
+    bs_wpb_ingress_start_fn_t p_start =
+        (bs_wpb_ingress_start_fn_t)(void *)GetProcAddress(h_ing, BS_INGRESS_PE_SYM_START);
     if (!p_start) return;
     bs_wpb_start_args_t sa;
     bs_wine_patron_zero(&sa, sizeof(sa));
     sa.abi_version   = BS_WPB_INGRESS_ABI_V1;
-    sa.windowed      = 1u; /* BS_HOST_WINDOW_FULL */
+    sa.windowed      = BS_INGRESS_WINDOW_FULL;
     sa.width         = w ? w : 1280u;
     sa.height        = h ? h : 720u;
     sa.disable_vsync = desc->disable_vsync ? 1u : 0u;
@@ -368,11 +369,11 @@ bs_wpb_display_t *bs_wpb_display_create(const bs_wpb_display_desc_t *desc) {
     d->width    = cfg->width  ? cfg->width  : 1280u;
     d->height   = cfg->height ? cfg->height : 720u;
     HWND hwnd = cfg->hwnd ? cfg->hwnd : wpb_find_process_hwnd(cfg->width, cfg->height);
-    HMODULE h_ing = GetModuleHandleA("bs_forge_ingress.dll");
-    if (!h_ing) h_ing = LoadLibraryA("bs_forge_ingress.dll");
+    HMODULE h_ing = GetModuleHandleA(BS_INGRESS_PE_DLL_NAME);
+    if (!h_ing) h_ing = LoadLibraryA(BS_INGRESS_PE_DLL_NAME);
     if (!h_ing) return d;
     if (!d->headless) wpb_upgrade_windowed(h_ing, hwnd, cfg, d->width, d->height);
-    d->p_dispatch = (bs_wpb_c2_dispatch_fn_t)(void *)GetProcAddress(h_ing, "bs_c2_dispatch");
+    d->p_dispatch = (bs_wpb_ingress_dispatch_fn_t)(void *)GetProcAddress(h_ing, BS_INGRESS_PE_SYM_DISPATCH);
     if (d->p_dispatch && hwnd) wpb_attach_hwnd(d, hwnd);
     return d;
 }
