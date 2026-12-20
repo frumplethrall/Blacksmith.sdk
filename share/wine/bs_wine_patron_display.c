@@ -357,3 +357,66 @@ static void wpb_upgrade_windowed(HMODULE h_ing, HWND hwnd, const bs_wpb_display_
     wpb_resolve_dims_and_title(hwnd, &dw, &dh, sa.window_title, sizeof(sa.window_title), desc->fallback_title);
     (void)p_start(&sa);
 }
+
+bs_wpb_display_t *bs_wpb_display_create(const bs_wpb_display_desc_t *desc) {
+    bs_wpb_display_desc_t empty;
+    bs_wine_patron_zero(&empty, sizeof(empty));
+    const bs_wpb_display_desc_t *cfg = desc ? desc : &empty;
+    bs_wpb_display_t *d = (bs_wpb_display_t *)bs_wine_patron_calloc(1u, sizeof(*d));
+    if (!d) return NULL;
+    d->headless = wpb_is_headless_env();
+    d->width    = cfg->width  ? cfg->width  : 1280u;
+    d->height   = cfg->height ? cfg->height : 720u;
+    HWND hwnd = cfg->hwnd ? cfg->hwnd : wpb_find_process_hwnd(cfg->width, cfg->height);
+    HMODULE h_ing = GetModuleHandleA("bs_forge_ingress.dll");
+    if (!h_ing) h_ing = LoadLibraryA("bs_forge_ingress.dll");
+    if (!h_ing) return d;
+    if (!d->headless) wpb_upgrade_windowed(h_ing, hwnd, cfg, d->width, d->height);
+    d->p_dispatch = (bs_wpb_c2_dispatch_fn_t)(void *)GetProcAddress(h_ing, "bs_c2_dispatch");
+    if (d->p_dispatch && hwnd) wpb_attach_hwnd(d, hwnd);
+    return d;
+}
+
+void bs_wpb_display_resize(bs_wpb_display_t *d, HWND hwnd, uint32_t w, uint32_t h, uint32_t disable_vsync) {
+    (void)disable_vsync;
+    if (!d) return;
+    if (w > 0u) d->width  = w;
+    if (h > 0u) d->height = h;
+    if (!d->p_dispatch) return;
+    if (hwnd && hwnd != d->hwnd) { wpb_attach_hwnd(d, hwnd); return; }
+    if (!d->attached) {
+        HWND found = hwnd ? hwnd : wpb_find_process_hwnd(d->width, d->height);
+        if (found) wpb_attach_hwnd(d, found);
+        return;
+    }
+    bs_wpb_disp_swapchain_t sc = { d->width, d->height };
+    (void)d->p_dispatch(BS_WPB_OP_DISP_SWAPCHAIN, &sc);
+}
+
+void bs_wpb_display_present(bs_wpb_display_t *d, HWND override_hwnd) {
+    if (!d || !d->p_dispatch) return;
+    if (override_hwnd && override_hwnd != d->hwnd) {
+        wpb_attach_hwnd(d, override_hwnd);
+    } else if (!d->attached) {
+        HWND found = wpb_find_process_hwnd(d->width, d->height);
+        if (!found) return;
+        wpb_attach_hwnd(d, found);
+    }
+    bs_wpb_disp_present_t pa = {
+        d->p_sdl_rel ? (uint32_t)d->p_sdl_rel() : BS_DISPLAY_SDL_REL_UNKNOWN, 0u
+    };
+    (void)d->p_dispatch(BS_WPB_OP_DISP_PRESENT, &pa);
+}
+
+void bs_wpb_display_destroy(bs_wpb_display_t *d) {
+    if (!d) return;
+    (void)InterlockedExchange(&d->stop, 1);
+    if (d->wait_thread) {
+        if (d->p_dispatch) (void)d->p_dispatch(BS_WPB_OP_DISP_WAKE, NULL);
+        DWORD wr = WaitForSingleObject(d->wait_thread, 2000u);
+        CloseHandle(d->wait_thread);
+        d->wait_thread = NULL;
+        if (wr != WAIT_OBJECT_0) return;
+    }
+    bs_wine_patron_free(d);
+}
