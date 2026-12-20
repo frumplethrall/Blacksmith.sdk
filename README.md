@@ -5,7 +5,7 @@ The **Blacksmith SDK** is the standalone C23 / C++20 developer kit for building:
 2. **Windows Wine PE Bridge DLLs** — zero-boilerplate ARM64EC / x64 / i386 DLLs generated from a tiny `wine_bridge.conf` with a 64 KiB batch ring and automatic 32-bit WoW64 pointer translation.
 3. **Native macOS Metal 4 apps & static recompilations** — link `@rpath/blacksmith.bsmith` directly to run Apple Silicon Metal 4 graphics, MetalFX, Two-Lane Post-FX, raw mouse, 4-player gamepads, and CoreAudio with zero Wine, Vulkan, or Objective-C.
 
-- **Current SDK Version:** `0.4.1.0` (`BS_ABI_GEN = 4`, Forge ABI v1)
+- **Current SDK Version:** `0.4.1.1` (`BS_ABI_GEN = 4`, Forge ABI v1)
 - **Headers:** **60** pure-C23 `.h` headers (C++20-compatible via `extern "C"`, zero `static inline`, zero Apple/Vulkan/Win32 includes) + **2** grandfathered C++20 `.hpp` headers
 
 ---
