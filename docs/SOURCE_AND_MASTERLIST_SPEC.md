@@ -53,7 +53,7 @@ Any third-party Patron or Shelf author can make their GitHub repository automati
   "repo": "your-github-handle/Blacksmith.my_patron.patron",
   "version": "0.1.0.0",
   "abi_gen": 4,
-  "min_sdk_version": "0.4.0.0",
+  "min_sdk_version": "0.4.1.0",
   "provides": ["feature.my_patron"],
   "requires": [],
   "assets": [
@@ -92,7 +92,7 @@ bs-source-audit --check-source blacksmith-source.json --version-header build/sdk
 # Validate Blacksmith's Masterlist and app manifest
 bs-source-audit --masterlist masterlist.json --source blacksmith-source.json \
   --version-header "$HOME/Library/Application Support/Blacksmith/SDK/include/bs_abi_version.h" \
-  --expected-app-ver 0.1.6.0
+  --expected-app-ver 0.1.8.0
 
 # Validate a Patron repo's blacksmith-source.json against its built manifest.conf
 bs-source-audit --check-source blacksmith-source.json \
