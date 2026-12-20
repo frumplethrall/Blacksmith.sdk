@@ -31,13 +31,15 @@ BS_SDK_WINEGEN        := $(BS_SDK_BINDIR)/bs-patron-winegen
 BS_SDK_SOURCE_AUDIT   := $(BS_SDK_BINDIR)/bs-source-audit
 BS_SDK_WINE_INCDIR    := $(BS_SDK_SHAREDIR)/wine
 BS_SDK_WINE_BRIDGE_C  := $(BS_SDK_WINE_INCDIR)/bs_wine_patron_bridge.c
+BS_SDK_WINE_DISPLAY_C := $(BS_SDK_WINE_INCDIR)/bs_wine_patron_display.c
 
 # Space-escaped Make prerequisite paths (safe when BLACKSMITH_SDK contains spaces)
 BS_SDK_HOST_LIB_MK      := $(call bs_sdk_esc,$(BS_SDK_HOST_LIB))
 BS_SDK_KH_LIB_MK        := $(call bs_sdk_esc,$(BS_SDK_KH_LIB))
 BS_SDK_BELLOWS_LIB_MK   := $(call bs_sdk_esc,$(BS_SDK_BELLOWS_LIB))
 BS_SDK_ENTRY_C_MK       := $(call bs_sdk_esc,$(BS_SDK_ENTRY_C))
-BS_SDK_WINE_BRIDGE_C_MK := $(call bs_sdk_esc,$(BS_SDK_WINE_BRIDGE_C))
+BS_SDK_WINE_BRIDGE_C_MK  := $(call bs_sdk_esc,$(BS_SDK_WINE_BRIDGE_C))
+BS_SDK_WINE_DISPLAY_C_MK := $(call bs_sdk_esc,$(BS_SDK_WINE_DISPLAY_C))
 
 BS_CC            ?= clang
 BS_CXX           ?= clang++

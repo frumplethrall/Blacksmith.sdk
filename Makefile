@@ -27,6 +27,7 @@ sdk: $(FORGE_PAYLOAD)/include/bs_abi_version.h $(FORGE_PAYLOAD)/lib/blacksmith.b
      share/blacksmith-sdk.mk share/blacksmith-sdk.pc.in share/p_plugin_entry.c share/p_plugin_entry.exp \
      share/patron.test.template \
      share/wine/bs_wine_patron_bridge.h share/wine/bs_wine_patron_bridge.c \
+     share/wine/bs_wine_patron_display.h share/wine/bs_wine_patron_display.c \
      bin/bs-patron-pack bin/bs-patron-winegen $(wildcard docs/*.md)
 	@rm -rf "$(SDK_DIR)"
 	@mkdir -p "$(SDK_DIR)/include" "$(SDK_DIR)/lib/pkgconfig" "$(SDK_DIR)/share/wine" \
@@ -41,7 +42,8 @@ sdk: $(FORGE_PAYLOAD)/include/bs_abi_version.h $(FORGE_PAYLOAD)/lib/blacksmith.b
 	@cp share/p_plugin_entry.c share/p_plugin_entry.exp share/blacksmith-sdk.mk \
 	    share/patron.test.template \
 	    "$(FORGE_PAYLOAD)/share/patrons.conf" "$(SDK_DIR)/share/"
-	@cp share/wine/bs_wine_patron_bridge.h share/wine/bs_wine_patron_bridge.c "$(SDK_DIR)/share/wine/"
+	@cp share/wine/bs_wine_patron_bridge.h share/wine/bs_wine_patron_bridge.c \
+	    share/wine/bs_wine_patron_display.h share/wine/bs_wine_patron_display.c "$(SDK_DIR)/share/wine/"
 	@cp bin/bs-patron-pack bin/bs-patron-winegen "$(FORGE_PAYLOAD)/bin/bs-source-audit" "$(SDK_DIR)/bin/"
 	@chmod +x "$(SDK_DIR)/bin/bs-patron-pack" "$(SDK_DIR)/bin/bs-patron-winegen" "$(SDK_DIR)/bin/bs-source-audit"
 	@sed -e 's|@PREFIX@|$(CURDIR)/$(SDK_DIR)|g' -e 's|@VERSION@|$(SDK_VER)|g' \

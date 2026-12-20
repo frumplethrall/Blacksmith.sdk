@@ -209,6 +209,8 @@ def check_sdk_headers_and_tools():
         "share/patrons.conf",
         "share/wine/bs_wine_patron_bridge.h",
         "share/wine/bs_wine_patron_bridge.c",
+        "share/wine/bs_wine_patron_display.h",
+        "share/wine/bs_wine_patron_display.c",
         "bin/bs-patron-pack",
         "bin/bs-patron-winegen",
         "bin/bs-source-audit",
@@ -218,9 +220,10 @@ def check_sdk_headers_and_tools():
         if not os.path.isfile(req):
             sys.exit(f"[FAIL] SDK Audit C: missing standalone SDK artifact {req}")
 
-    wpb_h = os.path.join(SDK_DIR, "share", "wine", "bs_wine_patron_bridge.h")
-    if STATIC_INLINE_RE.search(open(wpb_h, encoding="utf-8").read()):
-        sys.exit(f"[FAIL] SDK Audit C: static/static inline function in SDK Wine bridge header {wpb_h}")
+    for wpb_name in ("bs_wine_patron_bridge.h", "bs_wine_patron_display.h"):
+        wpb_h = os.path.join(SDK_DIR, "share", "wine", wpb_name)
+        if STATIC_INLINE_RE.search(open(wpb_h, encoding="utf-8").read()):
+            sys.exit(f"[FAIL] SDK Audit C: static/static inline function in SDK Wine bridge header {wpb_h}")
 
     wg = run_cmd([sys.executable, os.path.join(SDK_DIR, "bin", "bs-patron-winegen"), "--self-test"])
     if wg.returncode != 0:
@@ -268,6 +271,7 @@ def collect_live_symbols():
         glob.glob(os.path.join(SDK_DIR, "include", "*.h"))
         + [
             os.path.join(SDK_DIR, "share", "wine", "bs_wine_patron_bridge.h"),
+            os.path.join(SDK_DIR, "share", "wine", "bs_wine_patron_display.h"),
             os.path.join(SDK_DIR, "share", "blacksmith-sdk.mk"),
         ]
     )
