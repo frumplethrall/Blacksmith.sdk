@@ -23,13 +23,16 @@ flowchart LR
     FG["Blacksmith.forge\n(Core Engine & SDK Payload)"]
     SDK["Blacksmith.sdk (This Repo)\nHeaders · Libraries · Tools · Docs · Examples"]
     PAT["Out-of-Tree <name>.patron\n(MH_BUNDLE + Optional Wine PE DLLs)"]
+    VIN["Blacksmith.vineyard\n(Optional Wine Driver & msync)"]
     APP["Native macOS App / Static Recomp\nor Blacksmith.app"]
     RT["Blacksmith Runtime\n(Sealed C23 Forge Doorways → Metal 4)"]
 
     FG -->|"sdk-payload"| SDK
     SDK -->|"blacksmith-sdk.mk"| PAT
+    SDK -->|"wire ABI headers"| VIN
     SDK -->|"link @rpath/blacksmith.bsmith"| APP
     PAT -->|"Loaded from Patrons/"| RT
+    VIN -->|"dlopen/dlsym wire ABI"| RT
     APP -->|"Host Lifecycle"| RT
 ```
 
@@ -85,5 +88,5 @@ make release                                        # Stage release archive and 
 
 ## Licensing
 
-- **Blacksmith SDK (`frumplethrall/Blacksmith.sdk`):** [MIT License](LICENSE) — covers the SDK headers, build definitions, packaging and codegen tools, documentation, and example projects.
-- **Bundled Forge Engine Library (`lib/blacksmith.bsmith`):** Distributed from [frumplethrall/Blacksmith.forge](https://github.com/frumplethrall/Blacksmith.forge) under the [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE) (source-available, noncommercial; redistribution or commercial use requires author permission).
+- **Blacksmith SDK (`frumplethrall/Blacksmith.sdk`):** [MIT License](LICENSE) — covers the SDK headers, build definitions, packaging and codegen tools, documentation, and example projects (packaged with `LICENSE` inside release archives).
+- **Bundled Forge Engine Library (`lib/blacksmith.bsmith`):** Distributed from [frumplethrall/Blacksmith.forge](https://github.com/frumplethrall/Blacksmith.forge) under the [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE) (shipped alongside `FORGE_LICENSE.txt` and `FORGE_NOTICE.txt` inside SDK archives; source-available, noncommercial; redistribution or commercial use requires author permission).
