@@ -22,6 +22,7 @@ REQUIRES=""
 BUNDLE_ID=""
 WINE_DIR=""
 WINE_CONF=""
+HOTKEYS_CONF=""
 TEST_FILE=""
 
 while [ "$#" -gt 0 ]; do
@@ -38,6 +39,7 @@ while [ "$#" -gt 0 ]; do
         --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
         --wine-dir)  WINE_DIR="$2";  shift 2 ;;
         --wine-conf) WINE_CONF="$2"; shift 2 ;;
+        --hotkeys-conf) HOTKEYS_CONF="$2"; shift 2 ;;
         --test)      TEST_FILE="$2"; shift 2 ;;
         *)
             echo "bs-patron-pack: unknown option: $1" >&2
@@ -47,7 +49,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$NAME" ] || [ -z "$BIN" ] || [ -z "$OUT" ]; then
-    echo "Usage: bs-patron-pack --name <stem> --bin <mh_bundle> --out <dir>/<stem>.patron [--title <str>] [--version <M.A.F.P>] [--sdk-abi <N>] [--min-sdk <M.A.F.P>] [--provides <csv>] [--requires <csv>] [--wine-dir <dir>] [--wine-conf <file>]" >&2
+    echo "Usage: bs-patron-pack --name <stem> --bin <mh_bundle> --out <dir>/<stem>.patron [--title <str>] [--version <M.A.F.P>] [--sdk-abi <N>] [--min-sdk <M.A.F.P>] [--provides <csv>] [--requires <csv>] [--wine-dir <dir>] [--wine-conf <file>] [--hotkeys-conf <file>]" >&2
     exit 2
 fi
 if [ ! -f "$BIN" ]; then
@@ -60,6 +62,10 @@ if [ -n "$WINE_DIR" ] && [ ! -d "$WINE_DIR" ]; then
 fi
 if [ -n "$WINE_CONF" ] && [ ! -f "$WINE_CONF" ]; then
     echo "bs-patron-pack: missing --wine-conf: $WINE_CONF" >&2
+    exit 1
+fi
+if [ -n "$HOTKEYS_CONF" ] && [ ! -f "$HOTKEYS_CONF" ]; then
+    echo "bs-patron-pack: missing --hotkeys-conf: $HOTKEYS_CONF" >&2
     exit 1
 fi
 if [ -n "$TEST_FILE" ] && [ ! -f "$TEST_FILE" ]; then
@@ -155,6 +161,9 @@ EOF
     fi
     if [ -n "$WINE_CONF" ]; then
         grep -E '^[[:space:]]*wine_(dlls|cap_dll|fallback_cap_dll|aux_dll|dll_alias|override|if_present|requires_staged|cert|gate|copy)[[:space:]]*=' "$WINE_CONF" || true
+    fi
+    if [ -n "$HOTKEYS_CONF" ]; then
+        grep -E '^[[:space:]]*hotkey[[:space:]]*=' "$HOTKEYS_CONF" || true
     fi
 } > "$TMP/Contents/Resources/manifest.conf"
 
