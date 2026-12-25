@@ -51,67 +51,39 @@ flowchart TD
     ROOT --> DOC
 ```
 
----
-
-## Quick Start for Plugin & App Authors
-
-### 1. Install the SDK
-Install the latest `Blacksmith-SDK-<ver>.tar.gz` with one click from **08 DEVELOPER** inside [Blacksmith.app](https://github.com/frumplethrall/Blacksmith), or download it from the [Releases](https://github.com/frumplethrall/Blacksmith.sdk/releases) page and extract it to `~/Library/Application Support/Blacksmith/SDK/`.
-
-### 2. Build Your Own `.patron` Plugin in 10 Lines of Make
-
-```makefile
-BLACKSMITH_SDK ?= $(HOME)/Library/Application Support/Blacksmith/SDK
-_BS_SP         := $(subst ,, )
-include $(subst $(_BS_SP),\$(_BS_SP),$(BLACKSMITH_SDK))/share/blacksmith-sdk.mk
-
-build/my.patron: src/my_core.c
-	@mkdir -p build/obj
-	$(BS_CC) $(BS_PATRON_CFLAGS) -c src/my_core.c -o build/obj/my_core.o
-	$(BS_CC) $(BS_PATRON_CFLAGS) -DBS_PATRON_ENTRY_FN=p_my_get_contract_v1 \
-		-DBS_PATRON_META_STEM='"my"' -DBS_PATRON_META_TITLE='"My Patron"' \
-		-c "$(BS_SDK_ENTRY_C)" -o build/obj/entry.o
-	$(BS_CC) $(BS_PATRON_LDFLAGS) -o build/obj/my.bin build/obj/my_core.o build/obj/entry.o "$(BS_SDK_HOST_LIB)"
-	"$(BS_SDK_PACK)" --name my --bin build/obj/my.bin --out $@ \
-		--title "My Patron" --version 0.1.0.0 --min-sdk "$(BS_SDK_VERSION)" --provides feature.my
-```
-
-### 3. Make Your Repo Auto-Discoverable by Blacksmith
-Add a `blacksmith-source.json` at your repository root and validate/stamp it in CI with `$(BS_SDK_SOURCE_AUDIT)` (`bin/bs-source-audit`) so users can install and update your Patron or Shelf with one click. See [docs/SOURCE_AND_MASTERLIST_SPEC.md](docs/SOURCE_AND_MASTERLIST_SPEC.md).
+- **Build & Packaging Tooling (`bin/` & `share/`):** `blacksmith-sdk.mk` enforces strict C23/C++20 build flags and sealed exports; `bs-patron-pack` signs and packages `.patron` bundles with manifest metadata; `bs-patron-winegen` generates PE bridge code; `bs-source-audit` validates and stamps release manifests.
+- **Installation:** Provision the latest SDK archive from the **Developer** tab in [Blacksmith.app](https://github.com/frumplethrall/Blacksmith), or extract a release archive from [Releases](https://github.com/frumplethrall/Blacksmith.sdk/releases) into `~/Library/Application Support/Blacksmith/SDK/`.
 
 ---
 
-## Complete Developer Documentation (`docs/`)
+## Developer Documentation (`docs/`)
 
-| Guide | What You Will Learn |
+| Guide | Scope |
 | :--- | :--- |
-| **[Architecture Overview](docs/ARCHITECTURE.md)** | How the Workshop boxes, 6 Metal 4 Core lanes, Spine engines, Forge doorways, Hardware Tempers, and App-Support runtime work together |
-| **[Sealed SDK API Reference](docs/API_REFERENCE.md)** | Feature-by-feature reference and include matrix for all 60 pure-C23 headers, Wine bridge tools, and shared Patron service vtables |
-| **[Native Recomp & Patron SDK Guide](docs/RECOMP_SDK_GUIDE.md)** | Step-by-step walkthrough for native macOS static recompilations, custom Metal 4 renderers, and out-of-tree `.patron` plugins |
-| **[Wine Patron Bridge Guide](docs/WINE_PATRON_BRIDGE_GUIDE.md)** | Zero-boilerplate ARM64EC / x64 / i386 Windows `.dll` generation (`bs-patron-winegen`) with 64 KiB batching and WoW64 `ptr_mask` translation |
-| **[Overlay Plugin & Companion IPC Guide](docs/OVERLAY_PLUGIN_GUIDE.md)** | Building GPU/CPU in-process overlay widgets and crash-isolated out-of-process companion apps (BlishHUD, WeMod, Swift, Electron) |
-| **[Versioning Control](docs/VERSIONING.md)** | Blacksmith's 4-part `M.A.F.P` versioning policy, feature freezes, ABI splits, 2-generation support window, and Mach-O/`Info.plist` projections |
-| **[Masterlist & Valid Source Spec](docs/SOURCE_AND_MASTERLIST_SPEC.md)** | `masterlist.json` and `blacksmith-source.json` schemas plus `bs-source-audit` local and CI stamping workflows |
+| **[Architecture Overview](docs/ARCHITECTURE.md)** | Workshop box hierarchy, Metal 4 Core lanes, Spine engines, Forge doorways, Hardware Tempers, and runtime layout |
+| **[Sealed SDK API Reference](docs/API_REFERENCE.md)** | Header-by-header reference and include matrix across the sealed C23 headers, Wine bridge tools, and shared Patron services |
+| **[Native Recomp & Patron SDK Guide](docs/RECOMP_SDK_GUIDE.md)** | Integration guide for native macOS static recompilations, custom Metal 4 renderers, and out-of-tree `.patron` plugins |
+| **[Wine Patron Bridge Guide](docs/WINE_PATRON_BRIDGE_GUIDE.md)** | Declarative PE DLL generation (`bs-patron-winegen`), batched call dispatch, and WoW64 pointer translation |
+| **[Overlay Plugin & Companion IPC Guide](docs/OVERLAY_PLUGIN_GUIDE.md)** | In-process GPU/CPU overlay rendering and crash-isolated out-of-process companion IPC |
+| **[Versioning Control](docs/VERSIONING.md)** | Versioning policy, ABI compatibility rules, and bundle metadata projections |
+| **[Masterlist & Valid Source Spec](docs/SOURCE_AND_MASTERLIST_SPEC.md)** | `masterlist.json` and `blacksmith-source.json` schemas alongside local and CI `bs-source-audit` workflows |
 
 ---
 
-## Packaging & Auditing the SDK Itself (Maintainers)
+## Packaging & Auditing (Maintainers)
 
-`BlacksmithSDK` builds strictly from a pre-compiled `Blacksmith.forge` SDK payload (`make -C ../Blacksmith sdk-payload` locally, or downloaded from `frumplethrall/Blacksmith.forge` Releases in CI):
+`BlacksmithSDK` assembles strictly from a pre-compiled `Blacksmith.forge` payload (`make -C ../Blacksmith sdk-payload` locally, or fetched from `frumplethrall/Blacksmith.forge` Releases in CI):
 
 ```sh
-# Package build/sdk/ from a Forge SDK payload
-make FORGE_PAYLOAD=../Blacksmith/build/sdk-payload
-
-# Run the full standalone SDK audit:
-#   - 0 Wine/Vulkan/Patron contamination & system-only dylib checks
-#   - 60 C23 .h + 2 C++20 .hpp standalone syntax verification
-#   - bs-patron-winegen & bs-source-audit self-tests + sample codegen compile
-#   - All 7 guides verified for 0 broken links, 0 stale API symbols, 0 retired names
-#   - Both Metal 4 examples + out-of-tree /tmp hello.patron under MTL_DEBUG_LAYER=1
-make audit
-
-# Install to ~/Library/Application Support/Blacksmith/SDK/ or stage Blacksmith-SDK-<ver>.tar.gz
-make install
-make release
+make FORGE_PAYLOAD=../Blacksmith/build/sdk-payload  # Assemble build/sdk/ from a Forge payload
+make audit                                          # Verify header isolation, tools, docs, examples, and out-of-tree patron build
+make install                                        # Install into ~/Library/Application Support/Blacksmith/SDK/
+make release                                        # Stage release archive and SHA-256 blacksmith-source.json
 ```
+
+---
+
+## Licensing
+
+- **Blacksmith SDK (`frumplethrall/Blacksmith.sdk`):** [MIT License](LICENSE) — covers the SDK headers, build definitions, packaging and codegen tools, documentation, and example projects.
+- **Bundled Forge Engine Library (`lib/blacksmith.bsmith`):** Distributed from [frumplethrall/Blacksmith.forge](https://github.com/frumplethrall/Blacksmith.forge) under the [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE) (source-available, noncommercial; redistribution or commercial use requires author permission).
