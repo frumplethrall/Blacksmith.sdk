@@ -5,7 +5,7 @@ The **Blacksmith SDK** is the standalone C23 / C++20 developer kit for building:
 2. **Windows Wine PE Bridge DLLs** — zero-boilerplate ARM64EC / x64 / i386 DLLs generated from a tiny `wine_bridge.conf` with a 64 KiB batch ring and automatic 32-bit WoW64 pointer translation.
 3. **Native macOS Metal 4 apps & static recompilations** — link `@rpath/blacksmith.bsmith` directly to run Apple Silicon Metal 4 graphics, MetalFX, Two-Lane Post-FX, raw mouse, 4-player gamepads, and CoreAudio with zero Wine, Vulkan, or Objective-C.
 
-- **Current SDK Version:** `0.4.1.1` (`BS_ABI_GEN = 4`, Forge ABI v1)
+- **Current SDK Version:** `0.4.4.0` (`BS_ABI_GEN = 4`, Forge ABI v1)
 - **Headers:** **60** pure-C23 `.h` headers (C++20-compatible via `extern "C"`, zero `static inline`, zero Apple/Vulkan/Win32 includes) + **2** grandfathered C++20 `.hpp` headers
 
 ---
@@ -32,7 +32,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     ROOT["Blacksmith SDK (Installed to ~/Library/Application Support/Blacksmith/SDK/)"]
-    INC["include/\n56 pure-C23 .h + 2 .hpp\n(zero Metal/AppKit/Win32)"]
+    INC["include/\n60 pure-C23 .h + 2 .hpp\n(zero Metal/AppKit/Win32)"]
     LIB["lib/\nblacksmith.bsmith · libbs_bellows.a\nblacksmith_vk_khronos.bsmith · pkgconfig"]
     SHR["share/\nblacksmith-sdk.mk · p_plugin_entry.{c,exp}\npatrons.conf · wine/bs_wine_patron_bridge.{h,c}"]
     BIN["bin/\nbs-patron-pack · bs-patron-winegen\nbs-source-audit"]
@@ -80,7 +80,7 @@ Add a `blacksmith-source.json` at your repository root and validate/stamp it in 
 | Guide | What You Will Learn |
 | :--- | :--- |
 | **[Architecture Overview](docs/ARCHITECTURE.md)** | How the Workshop boxes, 6 Metal 4 Core lanes, Spine engines, Forge doorways, Hardware Tempers, and App-Support runtime work together |
-| **[Sealed SDK API Reference](docs/API_REFERENCE.md)** | Feature-by-feature reference and include matrix for all 56 pure-C23 headers, Wine bridge tools, and shared Patron service vtables |
+| **[Sealed SDK API Reference](docs/API_REFERENCE.md)** | Feature-by-feature reference and include matrix for all 60 pure-C23 headers, Wine bridge tools, and shared Patron service vtables |
 | **[Native Recomp & Patron SDK Guide](docs/RECOMP_SDK_GUIDE.md)** | Step-by-step walkthrough for native macOS static recompilations, custom Metal 4 renderers, and out-of-tree `.patron` plugins |
 | **[Wine Patron Bridge Guide](docs/WINE_PATRON_BRIDGE_GUIDE.md)** | Zero-boilerplate ARM64EC / x64 / i386 Windows `.dll` generation (`bs-patron-winegen`) with 64 KiB batching and WoW64 `ptr_mask` translation |
 | **[Overlay Plugin & Companion IPC Guide](docs/OVERLAY_PLUGIN_GUIDE.md)** | Building GPU/CPU in-process overlay widgets and crash-isolated out-of-process companion apps (BlishHUD, WeMod, Swift, Electron) |
@@ -99,7 +99,7 @@ make FORGE_PAYLOAD=../Blacksmith/build/sdk-payload
 
 # Run the full standalone SDK audit:
 #   - 0 Wine/Vulkan/Patron contamination & system-only dylib checks
-#   - 56 C23 .h + 2 C++20 .hpp standalone syntax verification
+#   - 60 C23 .h + 2 C++20 .hpp standalone syntax verification
 #   - bs-patron-winegen & bs-source-audit self-tests + sample codegen compile
 #   - All 7 guides verified for 0 broken links, 0 stale API symbols, 0 retired names
 #   - Both Metal 4 examples + out-of-tree /tmp hello.patron under MTL_DEBUG_LAYER=1
