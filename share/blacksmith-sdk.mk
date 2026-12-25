@@ -20,6 +20,7 @@ BS_SDK_SHAREDIR  := $(BLACKSMITH_SDK)/share
 BS_SDK_BINDIR    := $(BLACKSMITH_SDK)/bin
 BS_SDK_VERSION   := $(shell awk '$$2=="BS_VER_STRING"{print $$3}' "$(BS_SDK_INCDIR)/bs_abi_version.h" 2>/dev/null | tr -d '"')
 BS_SDK_ABI_GEN   := $(shell awk '$$2=="BS_ABI_GEN"{print $$3}' "$(BS_SDK_INCDIR)/bs_abi_version.h" 2>/dev/null | tr -d 'uU')
+BS_PATRON_MIN_SDK := $(or $(PATRON_MIN_SDK),$(shell awk -F'"' '/"min_sdk_version"/{print $$4; exit}' blacksmith-source.json 2>/dev/null),$(BS_SDK_VERSION))
 
 BS_SDK_HOST_LIB       := $(BS_SDK_LIBDIR)/blacksmith.bsmith
 BS_SDK_KH_LIB         := $(BS_SDK_LIBDIR)/blacksmith_vk_khronos.bsmith
