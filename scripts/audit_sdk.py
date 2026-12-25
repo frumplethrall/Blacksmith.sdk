@@ -201,6 +201,7 @@ def check_sdk_headers_and_tools():
         "bin/bs-patron-winegen",
         "bin/bs-source-audit",
         "lib/pkgconfig/blacksmith-sdk.pc",
+        "LICENSE",
     ):
         req = os.path.join(SDK_DIR, req_rel)
         if not os.path.isfile(req):
