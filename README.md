@@ -1,42 +1,48 @@
 # Blacksmith SDK (`frumplethrall/Blacksmith.sdk`)
 
-The **Blacksmith SDK** is the standalone C23 / C++20 developer kit for building:
-1. **Drop-in `.patron` plugins** (`MH_BUNDLE`) — custom graphics drivers, upscalers, overlays, or game-specific extensions that plug into [Blacksmith](https://github.com/frumplethrall/Blacksmith) with zero access to `Blacksmith.forge` source code.
-2. **Windows Wine PE Bridge DLLs** — zero-boilerplate ARM64EC / x64 / i386 DLLs generated from a tiny `wine_bridge.conf` with a 64 KiB batch ring and automatic 32-bit WoW64 pointer translation.
-3. **Native macOS Metal 4 apps & static recompilations** — link `@rpath/blacksmith.bsmith` directly to run Apple Silicon Metal 4 graphics, MetalFX, Two-Lane Post-FX, raw mouse, 4-player gamepads, and CoreAudio with zero Wine, Vulkan, or Objective-C.
+[![Latest Release](https://img.shields.io/github/v/release/frumplethrall/Blacksmith.sdk?display_name=tag&label=Release)](https://github.com/frumplethrall/Blacksmith.sdk/releases/latest)
 
-- **Current SDK Version:** `0.4.5.0` (`BS_ABI_GEN = 4`, Forge ABI v1)
-- **Headers:** **60** pure-C23 `.h` headers (C++20-compatible via `extern "C"`, zero `static inline`, zero Apple/Vulkan/Win32 includes) + **2** grandfathered C++20 `.hpp` headers
+**Blacksmith SDK** is the standalone C23 / C++20 development kit for building against [Blacksmith Forge](https://github.com/frumplethrall/Blacksmith.forge) without source access to the engine.
+
+The SDK exposes Forge's sealed binary contract, packaging utilities, Wine bridge code generator, developer guides, and runnable Metal 4 examples for three targets:
+1. **Out-of-tree `.patron` plugins** (`MH_BUNDLE`) — graphics translators, display/input bridges, overlays, and upscalers loaded dynamically by the Blacksmith runtime.
+2. **Windows Wine PE bridge DLLs** — guest DLLs generated from a declarative bridge definition over a batched call ring with automatic 32-bit WoW64 pointer translation.
+3. **Native macOS Metal 4 applications and static recompilations** — executables linking `@rpath/blacksmith.bsmith` directly for Metal 4 rendering, MetalFX, Two-Lane Post-FX, raw mouse, gamepad input, and CoreAudio without Wine, Vulkan, or Objective-C.
+
+- **Contract Surface:** Sealed pure-C23 headers (C++20-compatible, with zero Apple, Vulkan, or Win32 includes) and companion C++20 headers
+- **License:** [MIT License](LICENSE) (bundled `blacksmith.bsmith` runtime governed by Forge's [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE))
 
 ---
 
-## How the SDK Fits Into Blacksmith
+## How It Works
+
+`Blacksmith.sdk` consumes a pre-compiled payload exported by `Blacksmith.forge` and repackages it into a self-contained toolchain installed under `~/Library/Application Support/Blacksmith/SDK/`. Out-of-tree Patrons, native applications, and `Blacksmith.app` compile strictly against this sealed boundary:
 
 ```mermaid
 flowchart LR
-    FG["Blacksmith.forge\n(Core Engine & Payload)"]
-    SDK["Blacksmith.sdk (This Repo)\nHeaders · blacksmith.bsmith · Tools · Docs · Examples"]
-    PAT["Your <name>.patron\n(MH_BUNDLE + optional Wine PE DLLs)"]
-    APP["Your Native macOS App\nor Static Recomp"]
-    RT["Blacksmith Runtime\n(11 Direct Forge Doorways → Metal 4)"]
+    FG["Blacksmith.forge\n(Core Engine & SDK Payload)"]
+    SDK["Blacksmith.sdk (This Repo)\nHeaders · Libraries · Tools · Docs · Examples"]
+    PAT["Out-of-Tree <name>.patron\n(MH_BUNDLE + Optional Wine PE DLLs)"]
+    APP["Native macOS App / Static Recomp\nor Blacksmith.app"]
+    RT["Blacksmith Runtime\n(Sealed C23 Forge Doorways → Metal 4)"]
 
     FG -->|"sdk-payload"| SDK
-    SDK -->|"include blacksmith-sdk.mk"| PAT
-    SDK -->|"link blacksmith.bsmith"| APP
-    PAT -->|"Drop into Patrons/"| RT
-    APP -->|"bs_host_create()"| RT
+    SDK -->|"blacksmith-sdk.mk"| PAT
+    SDK -->|"link @rpath/blacksmith.bsmith"| APP
+    PAT -->|"Loaded from Patrons/"| RT
+    APP -->|"Host Lifecycle"| RT
 ```
 
-### What Ships Inside `Blacksmith-SDK-<ver>.tar.gz`
+### Installed SDK Layout
 
 ```mermaid
 flowchart TD
-    ROOT["Blacksmith SDK (Installed to ~/Library/Application Support/Blacksmith/SDK/)"]
-    INC["include/\n60 pure-C23 .h + 2 .hpp\n(zero Metal/AppKit/Win32)"]
+    ROOT["~/Library/Application Support/Blacksmith/SDK/"]
+    INC["include/\nSealed C23 & C++20 Headers\n(Zero Metal / AppKit / Win32)"]
     LIB["lib/\nblacksmith.bsmith · libbs_bellows.a\nblacksmith_vk_khronos.bsmith · pkgconfig"]
-    SHR["share/\nblacksmith-sdk.mk · p_plugin_entry.{c,exp}\npatrons.conf · wine/bs_wine_patron_bridge.{h,c}"]
+    SHR["share/\nblacksmith-sdk.mk · Plugin Entry Stubs\npatrons.conf · Wine Patron Bridge Runtime"]
     BIN["bin/\nbs-patron-pack · bs-patron-winegen\nbs-source-audit"]
-    DOC["docs/ & examples/\n7 Developer Guides + 2 Runnable Metal 4 Demos"]
+    DOC["docs/ & examples/\nDeveloper Guides + Runnable Metal 4 Examples"]
 
     ROOT --> INC
     ROOT --> LIB
