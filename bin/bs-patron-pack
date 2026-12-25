@@ -154,7 +154,7 @@ EOF
         printf 'requires = %s\n' "$REQUIRES"
     fi
     if [ -n "$WINE_CONF" ]; then
-        grep -E '^[[:space:]]*wine_(dlls|cap_dll|aux_dll|dll_alias|override|if_present|requires_staged|cert|gate|copy)[[:space:]]*=' "$WINE_CONF" || true
+        grep -E '^[[:space:]]*wine_(dlls|cap_dll|fallback_cap_dll|aux_dll|dll_alias|override|if_present|requires_staged|cert|gate|copy)[[:space:]]*=' "$WINE_CONF" || true
     fi
 } > "$TMP/Contents/Resources/manifest.conf"
 

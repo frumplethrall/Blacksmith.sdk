@@ -255,6 +255,7 @@ When Steam or `bin/bs_shopkeep_runner` launches a Windows game, every bundled `.
 2. **Manifest staging rules (`manifest.conf` / `--wine-conf`):**
    - `wine_dlls = a.dll, b.dll` — Unconditional DLLs staged from `wine/{arm64ec,x64,i386}/`.
    - `wine_cap_dll = <cap> : <dll1>, <dll2>` — Capability-arbitrated DLLs staged only when this Patron wins `<cap>` under `patrons.conf` pins (`cap:<cap> = <stem>`) and load-order rank across all enabled installed Patrons.
+   - `wine_fallback_cap_dll = <cap> : <dll1>, <dll2>` — Fallback capability-arbitrated DLLs staged in Pass 4 only for architectures where no primary or `wine_aux_dll` provider staged `<dll>` (still promoted to Pass 0/1 when explicitly pinned via `cap:<cap> = <stem>` in `patrons.conf`).
    - `wine_aux_dll = <dll> : <cap1>, <cap2>` — Co-staged helper DLL (such as `dxgi.dll`) staged whenever any listed capability is won by any active Patron or Shelf.
    - `wine_dll_alias = <dst.dll> : <src.dll>` — Maps a staged prefix filename to another bundled DLL in `wine/<arch>/` (e.g., `nvngx_dlss.dll : _nvngx.dll`).
    - `wine_requires_staged = <dep.dll>` — Per-architecture fail-closed dependency gate (e.g., `vulkan-1.dll`): 64-bit and 32-bit DLLs only stage when `<dep.dll>` is already staged for that architecture.
